@@ -12,14 +12,23 @@ python3.12 -S -m maintenance.journal.prepare_release --commit '<commit>' --outpu
 
 Windows PowerShell 可用 `py -3.12`。该命令从 Git 对象取出 `replay-starter.zip`、`review-starter.zip`，并对两份下载生成 `SHA256SUMS.txt`。目录已存在时命令停止。发布资产来自指定提交中的两个 ZIP。
 
-可在 macOS / Linux 复核文件哈希。
+在 `journal-release-assets` 目录中，使用当前系统的命令复核文件哈希。
+
+- macOS 使用 `shasum -a 256 -c SHA256SUMS.txt`。
+- Linux 使用 `sha256sum -c SHA256SUMS.txt`。
+- Windows PowerShell 使用 `Get-FileHash -Algorithm SHA256 *.zip`，把两行结果和 `SHA256SUMS.txt` 对照。
+
+解压后按各包内的 README 复算。其中 FIFO 包里的 `review-sha256.txt` 用于核对内层 `review.zip`，`SHA256SUMS.txt` 用于校验外层下载。
+
+## 从以前验收过的提交恢复使用
+
+如果新版本安装或复算遇到问题，使用以前验收过的完整提交 SHA，在已有该提交的仓库根目录生成源码 ZIP。
 
 ```sh
-cd journal-release-assets
-shasum -a 256 -c SHA256SUMS.txt
+git archive --format=zip --prefix=Vibe-Trading-recovery/ --output=journal-recovery-source.zip '<已验收的完整提交 SHA>'
 ```
 
-Windows PowerShell 可运行 `Get-FileHash -Algorithm SHA256 *.zip`，把两行结果和 `SHA256SUMS.txt` 对照。解压后按各包内的 README 复算。其中 FIFO 包里的 `review-sha256.txt` 用于核对内层 `review.zip`，`SHA256SUMS.txt` 用于校验外层下载。
+将 ZIP 解压到新目录。用该版本的 [安装说明](INSTALL.md) 创建独立虚拟环境，并生成一份新的合成回放。复算应输出 **4.00 USD**，核对后可用该版本继续工作。现有报告及证据可保留在原目录供复查。
 
 ## GitHub Release 内容
 
