@@ -199,12 +199,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     verify.add_argument("bundle", type=Path)
     verify.add_argument("--expected-id")
+    verify.add_argument(
+        "--include-provenance",
+        action="store_true",
+        help="Include source, extraction record and identity limits from package metadata",
+    )
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
             summary = build_bundle(args.task, args.output)
         else:
-            summary = verify_bundle(args.bundle, expected_package_id=args.expected_id)
+            summary = verify_bundle(
+                args.bundle,
+                expected_package_id=args.expected_id,
+                include_provenance=args.include_provenance,
+            )
     except (OSError, ValueError, UnicodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

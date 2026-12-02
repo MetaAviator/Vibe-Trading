@@ -249,13 +249,17 @@ def _render_report(metadata: dict[str, Any], request: dict[str, Any]) -> bytes:
 
 
 def verify_bundle(
-    bundle_path: str | Path, *, expected_package_id: str | None = None
+    bundle_path: str | Path,
+    *,
+    expected_package_id: str | None = None,
+    include_provenance: bool = False,
 ) -> dict[str, Any]:
     """Verify an input bundle without extracting it or reading its source CSV.
 
     Args:
         bundle_path: Local version-one ZIP bundle.
         expected_package_id: Optional previously recorded content identity.
+        include_provenance: Include the package's source, extraction and identity metadata.
 
     Returns:
         Package identity, archive hash, selected row count, basis and coverage.
@@ -362,7 +366,7 @@ def verify_bundle(
     _check_metadata(metadata, request, coverage, count)
     if contents["REPORT.md"] != _render_report(metadata, request):
         raise ValueError("report conflicts with verified metadata")
-    return {
+    summary = {
         "package_id": identity,
         "archive_sha256": _digest(archive_bytes),
         "rows": count,
@@ -371,3 +375,15 @@ def verify_bundle(
         "snapshot_sha256": request["source_sha256"],
         "observed_coverage": coverage,
     }
+    if include_provenance:
+        summary["provenance"] = {
+            "source": metadata["source"],
+            "table": metadata["table"],
+            "manifest_sha256": metadata["manifest_sha256"],
+            "extracted_at": metadata["extracted_at"],
+            "extracted_at_timezone": metadata["extracted_at_timezone"],
+            "extracted_at_evidence": metadata["extracted_at_evidence"],
+            "point_in_time_verified": False,
+            "security_identity_basis": "ticker_only",
+        }
+    return summary

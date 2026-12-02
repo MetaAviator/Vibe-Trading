@@ -173,6 +173,19 @@ test("opens a research summary only for the selected imported asset without chan
   expect(history.getByText(base.package_id)).toBeInTheDocument();
   expect(history.getByText(base.archive_sha256)).toBeInTheDocument();
   expect(history.getByText(base.snapshot_sha256)).toBeInTheDocument();
+  const provenance = {
+    source: "Sharadar", table: "stocks/SEP", manifest_sha256: "d".repeat(64),
+    extracted_at: "2026-01-07T10:20:30", extracted_at_timezone: "unknown",
+    extracted_at_evidence: "local_manifest_record", point_in_time_verified: false, security_identity_basis: "ticker_only",
+  };
+  open({ ...base, observed_coverage: { AAA: coverage }, provenance: { ...provenance, point_in_time_verified: true } });
+  expect(await history.findByRole("alert")).toHaveTextContent("valid research verification summary");
+  open({ ...base, observed_coverage: { AAA: coverage }, provenance });
+  expect(await history.findByText("Sharadar · stocks/SEP")).toBeInTheDocument();
+  expect(history.getByText("2026-01-07T10:20:30 · Timezone unknown")).toBeInTheDocument();
+  expect(history.getByText("Ticker only · permanent ID unverified")).toBeInTheDocument();
+  expect(history.getByText("Unverified", { exact: true })).toBeInTheDocument();
+  expect(history.getByText(provenance.manifest_sha256)).toBeInTheDocument();
   expect(history.getByText("Original judgment")).toBeInTheDocument();
   fireEvent.change(history.getByLabelText("Asset"), { target: { value: "" } });
   expect(history.queryByText(base.package_id)).not.toBeInTheDocument();
