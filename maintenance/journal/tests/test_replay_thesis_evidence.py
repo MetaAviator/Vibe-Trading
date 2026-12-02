@@ -76,3 +76,69 @@ def test_decision_rejects_embedded_future_rows_even_with_a_new_hash(receipt):
     decision["observations"] = review["observations"]
     with pytest.raises(ValueError, match="decision fields"):
         decision_summary(_encode(decision))
+
+
+@pytest.fixture
+def bound_receipt(receipt):
+    review, _ = receipt
+    snapshot = {
+        "symbol": " DEMO-A ",
+        "source": "\ufeff \u5feb\u7167 ",
+        "snapshotId": "raw-1",
+        "adjustment": "raw",
+        "currency": "USD",
+        "decisionDate": "2025-03-12",
+        "bars": [
+            {"time": "2025-03-17", "close": 51.0},
+            {"time": "2025-03-14", "close": 47.3},
+            {"time": "2025-03-12", "close": 45.8},
+            {"time": "2025-03-13", "close": 45},
+            {"time": "2025-03-11", "close": 1.005},
+        ],
+    }
+    raw = b"\xef\xbb\xbf" * 2 + _encode(snapshot).replace(b"\n", b"\r\n")
+    decision = json.loads(review["decision_json"])
+    decision["schema_version"] = 2
+    decision["source"] = {
+        "kind": "local_snapshot", "label": "\u5feb\u7167", "snapshot_id": "raw-1", "adjustment": "raw",
+        "snapshot_sha256": sha256(raw).hexdigest(),
+    }
+    review["decision_json"] = _encode(decision).decode()
+    return review, sha256(_encode(decision)).hexdigest(), raw
+
+
+def test_bound_source_matches_the_cutoff_and_the_first_snapshot_sessions(bound_receipt):
+    review, digest, raw = bound_receipt
+    assert decision_summary(review["decision_json"].encode())["snapshot_sha256"] == sha256(raw).hexdigest()
+    result = verify_review(_encode(review), snapshot=raw, expected_decision_sha256=digest)
+    assert result["snapshot_checked"] is True
+    assert (result["price_change_percent"], result["invalidated_on"]) == ("3.28", "2025-03-13")
+
+
+def test_bound_source_requires_exact_original_bytes(bound_receipt):
+    review, digest, raw = bound_receipt
+    with pytest.raises(ValueError, match="original bound snapshot is required"):
+        verify_review(_encode(review), expected_decision_sha256=digest)
+    with pytest.raises(ValueError, match="snapshot SHA256"):
+        verify_review(_encode(review), expected_decision_sha256=digest, snapshot=raw + b"\r\n")
+
+
+def test_bound_source_rejects_a_self_consistent_result_that_skips_an_observed_day(bound_receipt):
+    review, digest, raw = bound_receipt
+    review["observations"] = [
+        {"date": "2025-03-14", "close_cents": 4730},
+        {"date": "2025-03-17", "close_cents": 5100},
+    ]
+    review["result"] = {"date": "2025-03-17", "direction_matched": True, "invalidated_on": None}
+    with pytest.raises(ValueError, match="first snapshot sessions"):
+        verify_review(_encode(review), expected_decision_sha256=digest, snapshot=raw)
+
+
+def test_bound_source_rejects_a_different_reference_close(bound_receipt):
+    review, _, raw = bound_receipt
+    decision = json.loads(review["decision_json"])
+    decision["reference_close_cents"] = 4600
+    modified = _encode(decision)
+    review["decision_json"] = modified.decode()
+    with pytest.raises(ValueError, match="snapshot reference close"):
+        verify_review(_encode(review), expected_decision_sha256=sha256(modified).hexdigest(), snapshot=raw)

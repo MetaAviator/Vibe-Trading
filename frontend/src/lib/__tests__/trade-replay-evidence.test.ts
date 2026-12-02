@@ -30,4 +30,11 @@ test("exports only the locked decision before reveal and binds the review to its
     { date: "2025-03-14", close_cents: 4730 },
   ]);
   expect(review.result).toEqual({ date: "2025-03-14", direction_matched: true, invalidated_on: null });
+
+  const hashed = { ...provenance, snapshotSha256: "a".repeat(64) };
+  const boundDecision = replayDecisionEvidence(before, sample, hashed)!;
+  expect(JSON.parse(boundDecision)).toMatchObject({
+    schema_version: 2, source: { kind: "local_snapshot", snapshot_sha256: hashed.snapshotSha256 },
+  });
+  expect(JSON.parse(replayReviewEvidence(finishReplay(partial, sample), sample, hashed)!).decision_json).toBe(boundDecision);
 });

@@ -70,7 +70,7 @@ test("anchors an imported thesis to its own cutoff and discards it on case chang
     decisionDate: sample.bars[sample.decisionIndex].time, bars: sample.bars.slice(0, sample.decisionIndex + 2),
   };
   fireEvent.change(screen.getByLabelText("Import OHLCV file"), {
-    target: { files: [{ text: async () => JSON.stringify(snapshot) }] },
+    target: { files: [{ arrayBuffer: async () => new TextEncoder().encode(JSON.stringify(snapshot)).buffer }] },
   });
   expect(await screen.findByText("thesis-fixture")).toBeInTheDocument();
   fireEvent.click(screen.getByText("Record a thesis (optional)"));

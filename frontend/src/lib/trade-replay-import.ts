@@ -11,6 +11,7 @@ export type ImportedReplayCase = ReplayCase & {
   adjustment: Adjustment;
   currency: "USD";
   decisionDate: string;
+  snapshotSha256?: string;
 };
 
 const errorMessages = {
@@ -140,4 +141,18 @@ export function parseReplaySnapshot(text: string): ImportedReplayCase {
   if (decisionIndex === bars.length - 1) throw new ReplayImportError("missingFuture", decisionDate);
 
   return { id: symbol, symbol, source, snapshotId, adjustment, currency, decisionDate, decisionIndex, stop, bars };
+}
+
+export async function readReplaySnapshot(file: File): Promise<ImportedReplayCase> {
+  const bytes = await file.arrayBuffer();
+  const sample = parseReplaySnapshot(new TextDecoder().decode(bytes));
+  try {
+    const digest = await globalThis.crypto?.subtle?.digest("SHA-256", bytes);
+    if (digest) {
+      sample.snapshotSha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    }
+  } catch {
+    // Keep replay usable on browser contexts that cannot hash a local file.
+  }
+  return sample;
 }

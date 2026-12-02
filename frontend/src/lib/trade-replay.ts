@@ -155,13 +155,15 @@ type ReplayProvenance = {
   source: string;
   snapshotId: string;
   adjustment: string;
+  snapshotSha256?: string;
 };
 
 function decisionEvidenceJson(state: ReplayState, sample: ReplayCase, provenance?: ReplayProvenance) {
   const thesis = state.thesis;
   if (!state.decision || !thesis) return null;
+  const snapshotSha256 = provenance?.snapshotSha256;
   return JSON.stringify({
-    schema_version: 1,
+    schema_version: snapshotSha256 ? 2 : 1,
     kind: "replay_thesis_decision",
     case_id: sample.id,
     currency: "USD",
@@ -170,6 +172,7 @@ function decisionEvidenceJson(state: ReplayState, sample: ReplayCase, provenance
       label: provenance?.source ?? "Built-in synthetic OHLCV",
       snapshot_id: provenance?.snapshotId ?? null,
       adjustment: provenance?.adjustment ?? null,
+      ...(snapshotSha256 && { snapshot_sha256: snapshotSha256 }),
     },
     cutoff: thesis.cutoff,
     reference_close_cents: thesis.closeCents,

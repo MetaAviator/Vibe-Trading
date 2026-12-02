@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import re
 import sys
@@ -19,7 +20,12 @@ _DECISION_FIELDS = {
     "reference_close_cents", "decision", "reason", "direction", "sessions", "invalidation_cents",
 }
 _REVIEW_FIELDS = {"schema_version", "kind", "decision_json", "observations", "result"}
+_SOURCE_FIELDS = {"kind", "label", "snapshot_id", "adjustment"}
 _ADJUSTMENTS = ("raw", "split", "split_dividend", "split_dividend_additive")
+_BROWSER_WHITESPACE = (
+    " \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006"
+    "\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict:
@@ -51,13 +57,13 @@ def _object(value: Any, fields: set[str], name: str) -> dict:
     return value
 
 
-def _check_version(record: dict, kind: str) -> None:
-    if record["kind"] != kind or type(record["schema_version"]) is not int or record["schema_version"] != 1:
-        raise ValueError(f"expected version 1 {kind} evidence")
+def _check_version(record: dict, kind: str, versions: tuple[int, ...] = (1,)) -> None:
+    if record["kind"] != kind or type(record["schema_version"]) is not int or record["schema_version"] not in versions:
+        raise ValueError(f"unsupported version of {kind} evidence")
 
 
 def _text(value: Any, name: str) -> str:
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str) or not value.strip(_BROWSER_WHITESPACE):
         raise ValueError(f"{name} must be non-empty text")
     return value
 
@@ -65,7 +71,9 @@ def _text(value: Any, name: str) -> str:
 def _day(value: Any, name: str) -> str:
     try:
         value = _text(value, name)
-        if date.fromisoformat(value).isoformat() == value:
+        # JavaScript accepts Gregorian year zero. It has the same leap days as 2000.
+        check = "2000" + value[4:] if value.startswith("0000-") else value
+        if date.fromisoformat(check).isoformat() == check:
             return value
     except ValueError:
         pass
@@ -85,7 +93,7 @@ def _match_digest(actual: str, expected: str, name: str) -> None:
 
 def _decision(data: bytes) -> dict:
     record = _read_object(data, _DECISION_FIELDS, "decision")
-    _check_version(record, "replay_thesis_decision")
+    _check_version(record, "replay_thesis_decision", (1, 2))
     if record["currency"] != "USD" or record["decision"] not in ("long", "pass") or record["direction"] not in ("up", "down"):
         raise ValueError("invalid currency, decision, or direction")
     _day(record["cutoff"], "cutoff")
@@ -97,8 +105,14 @@ def _decision(data: bytes) -> dict:
     if (record["direction"] == "up" and threshold >= close) or (record["direction"] == "down" and threshold <= close):
         raise ValueError("invalidation price is on the wrong side of the reference close")
 
-    source = _object(record["source"], {"kind", "label", "snapshot_id", "adjustment"}, "source")
+    bound = record["schema_version"] == 2
+    fields = _SOURCE_FIELDS | {"snapshot_sha256"} if bound else _SOURCE_FIELDS
+    source = _object(record["source"], fields, "source")
     _text(source["label"], "source label")
+    if bound:
+        digest = _text(source["snapshot_sha256"], "snapshot SHA256")
+        if source["kind"] != "local_snapshot" or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("invalid bound snapshot source")
     if source["kind"] == "local_snapshot":
         _text(source["snapshot_id"], "snapshot ID")
         if source["adjustment"] not in _ADJUSTMENTS:
@@ -110,10 +124,76 @@ def _decision(data: bytes) -> dict:
 
 def decision_summary(data: bytes) -> dict:
     record = _decision(data)
-    return {"decision_sha256": sha256(data).hexdigest(), "case_id": record["case_id"], "cutoff": record["cutoff"]}
+    summary = {"decision_sha256": sha256(data).hexdigest(), "case_id": record["case_id"], "cutoff": record["cutoff"]}
+    if record["schema_version"] == 2:
+        summary["snapshot_sha256"] = record["source"]["snapshot_sha256"]
+    return summary
 
 
-def verify_review(data: bytes, *, expected_decision_sha256: str, expected_review_sha256: str | None = None) -> dict:
+def _snapshot_close(value: Any) -> int:
+    # The browser parses JSON numbers as binary64 and rounds positive USD prices to cents.
+    if type(value) not in (int, float):
+        raise ValueError("snapshot close must be numeric")
+    try:
+        scaled = float(value) * 100
+    except OverflowError as error:
+        raise ValueError("snapshot close exceeds the supported range") from error
+    if not math.isfinite(scaled) or scaled <= 0 or scaled > _MAX_SAFE_INTEGER:
+        raise ValueError("snapshot close exceeds the supported range")
+    fraction, integral = math.modf(scaled)
+    return _positive_integer(int(integral) + int(fraction >= 0.5), "snapshot close")
+
+
+def _verify_snapshot(data: bytes, record: dict, observations: list) -> None:
+    source = record["source"]
+    _match_digest(sha256(data).hexdigest(), source["snapshot_sha256"], "snapshot")
+    try:
+        # Match the browser's UTF-8 File read and JSON.parse behavior on source bytes.
+        text = data.decode("utf-8-sig", errors="replace").removeprefix("\ufeff")
+        snapshot = json.loads(text, parse_constant=_reject_constant)
+    except (json.JSONDecodeError, RecursionError) as error:
+        raise ValueError("invalid original snapshot JSON") from error
+    if not isinstance(snapshot, dict):
+        raise ValueError("original snapshot must be an object")
+    for field, expected in {
+        "symbol": record["case_id"],
+        "source": source["label"],
+        "snapshotId": source["snapshot_id"],
+        "adjustment": source["adjustment"],
+        "currency": record["currency"],
+        "decisionDate": record["cutoff"],
+    }.items():
+        actual = _text(snapshot.get(field), f"snapshot {field}")
+        if field in ("symbol", "source", "snapshotId"):
+            actual = actual.strip(_BROWSER_WHITESPACE)
+        if actual != expected:
+            raise ValueError(f"snapshot {field} does not match the decision")
+
+    rows = snapshot.get("bars")
+    if not isinstance(rows, list):
+        raise ValueError("snapshot bars must be an array")
+    closes = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("snapshot bar must be an object")
+        day = _day(row.get("time"), "snapshot date")
+        if day in closes:
+            raise ValueError(f"duplicate snapshot date: {day}")
+        closes[day] = _snapshot_close(row.get("close"))
+
+    cutoff = record["cutoff"]
+    if closes.get(cutoff) != record["reference_close_cents"]:
+        raise ValueError("snapshot reference close does not match the decision cutoff")
+    dates = sorted(day for day in closes if day > cutoff)[:record["sessions"]]
+    expected = [{"date": day, "close_cents": closes[day]} for day in dates]
+    if expected != observations:
+        raise ValueError("observations differ from the first snapshot sessions after the cutoff")
+
+
+def verify_review(
+    data: bytes, *, expected_decision_sha256: str, expected_review_sha256: str | None = None,
+    snapshot: bytes | None = None,
+) -> dict:
     """Match the locked decision bytes and independently evaluate the recorded closes."""
     review_digest = sha256(data).hexdigest()
     if expected_review_sha256 is not None:
@@ -155,6 +235,14 @@ def verify_review(data: bytes, *, expected_decision_sha256: str, expected_review
     if type(declared["direction_matched"]) is not bool or declared != result:
         raise ValueError("declared result does not match the observed closes")
 
+    bound = record["schema_version"] == 2
+    if bound:
+        if snapshot is None:
+            raise ValueError("the original bound snapshot is required")
+        _verify_snapshot(snapshot, record, observations)
+    elif snapshot is not None:
+        raise ValueError("this decision has no bound snapshot SHA256")
+
     return {
         "status": "ok", "decision_sha256": decision_digest, "review_sha256": review_digest,
         "review_hash_checked": expected_review_sha256 is not None,
@@ -163,6 +251,7 @@ def verify_review(data: bytes, *, expected_decision_sha256: str, expected_review
         "cutoff": record["cutoff"], "reference_close_cents": record["reference_close_cents"],
         "invalidation_cents": threshold, "close_cents": close, "price_change_percent": str(percent),
         **result,
+        **({"snapshot_checked": True} if bound else {}),
     }
 
 
@@ -174,6 +263,7 @@ def main() -> int:
     verify.add_argument("file", type=Path)
     verify.add_argument("--expected-decision-sha256", required=True)
     verify.add_argument("--expected-review-sha256")
+    verify.add_argument("--snapshot", type=Path, help="Original OHLCV JSON file for a decision with a bound snapshot")
     args = parser.parse_args()
     try:
         with args.file.expanduser().open("rb") as file:
@@ -184,7 +274,8 @@ def main() -> int:
             result = decision_summary(data)
         else:
             result = verify_review(data, expected_decision_sha256=args.expected_decision_sha256,
-                                   expected_review_sha256=args.expected_review_sha256)
+                                   expected_review_sha256=args.expected_review_sha256,
+                                   snapshot=args.snapshot.expanduser().read_bytes() if args.snapshot else None)
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

@@ -10,7 +10,7 @@ import {
   type ReplayCase, type ReplayThesisDraft, type ReplayThesisError,
 } from "@/lib/trade-replay";
 import { useReplayCopy } from "@/lib/trade-replay-copy";
-import { parseReplaySnapshot, ReplayImportError, type ImportedReplayCase } from "@/lib/trade-replay-import";
+import { readReplaySnapshot, ReplayImportError, type ImportedReplayCase } from "@/lib/trade-replay-import";
 
 const panel = "rounded-2xl border bg-card";
 const control = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:cursor-not-allowed disabled:opacity-40";
@@ -38,7 +38,7 @@ export function TradeReplay() {
     setImportError(undefined);
 
     try {
-      const parsed = parseReplaySnapshot(await file.text());
+      const parsed = await readReplaySnapshot(file);
       if (revision !== importRevision.current) return;
       setImported({ sample: parsed, revision });
       setCaseId("local");
@@ -90,6 +90,7 @@ export function TradeReplay() {
               {([
                 [copy.dataSource, activeImport.sample.source],
                 [copy.snapshotId, activeImport.sample.snapshotId],
+                [copy.snapshotSha256, activeImport.sample.snapshotSha256 ?? copy.snapshotSha256Unavailable],
                 [copy.adjustment, activeImport.sample.adjustment],
                 [copy.cutoff, activeImport.sample.decisionDate],
               ] as const).map(([label, value]) => (
