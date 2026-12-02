@@ -3,6 +3,7 @@ import { ArrowRight, ChartCandlestick, ChevronRight, LockKeyhole, RotateCcw } fr
 import { Link } from "react-router";
 import { CandlestickChart } from "@/components/charts/CandlestickChart";
 import type { TradeMarker } from "@/lib/api";
+import { readReplayResearchReference, type ResearchReferenceResult } from "@/lib/replay-research-reference";
 import {
   advanceReplay, compareReplayExits, decide, finishReplay, newReplay,
   prepareReplayThesis, queueReplayExit, REPLAY_CASES, REPLAY_RISK, replayAccount, reviewReplayThesis,
@@ -440,6 +441,69 @@ function Replay({ sample, imported, onHistoryChange }: {
   );
 }
 
+function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: string } }) {
+  const copy = useReplayCopy();
+  const revision = useRef(0);
+  const [loaded, setLoaded] = useState<{ key: string; result: Extract<ResearchReferenceResult, { status: "ready" }> }>();
+  const [error, setError] = useState<{ key: string; status: Exclude<ResearchReferenceResult["status"], "ready"> }>();
+  if (!asset) return null;
+  const { key, caseId } = asset;
+  const reference = loaded?.key === key ? loaded.result.reference : undefined;
+
+  async function openSummary(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    event.currentTarget.value = "";
+    const requested = ++revision.current;
+    setError(undefined);
+    const result = await readReplayResearchReference(file, caseId);
+    if (requested !== revision.current) return;
+    if (result.status === "ready") setLoaded({ key, result });
+    else setError({ key, status: result.status });
+  }
+
+  return (
+    <section className="mt-3 rounded-lg border p-3" aria-labelledby="replay-research-title">
+      <h3 id="replay-research-title" className="text-sm font-medium">{copy.researchReference} · {caseId}</h3>
+      <p id="replay-research-help" className="mt-1 text-xs text-muted-foreground">{copy.researchReferenceHelp}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="min-w-0 text-xs font-medium">
+          {copy.researchReferenceFile}
+          <input type="file" accept=".json,application/json" aria-describedby="replay-research-help" onChange={openSummary}
+            className="mt-1 block max-w-full text-xs file:me-2 file:rounded-md file:border file:bg-background file:px-2 file:py-1" />
+        </label>
+        {reference && (
+          <button type="button" className={control} onClick={() => {
+            revision.current++;
+            setLoaded(undefined);
+            setError(undefined);
+          }}>{copy.researchReferenceClear}</button>
+        )}
+      </div>
+      {error?.key === key && <p role="alert" className="mt-2 text-sm text-destructive">{copy.researchReferenceError[error.status]}</p>}
+      {reference && (
+        <>
+          <p role="status" className="mt-2 text-xs text-muted-foreground">{copy.researchReferenceScope}</p>
+          <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+            {[
+              [copy.researchReferenceCoverage, `${reference.firstDate} – ${reference.lastDate} · ${reference.rows}`],
+              [copy.researchReferenceBasis, `${reference.priceField} · ${copy.researchPriceBasis[reference.priceField]}`],
+              [copy.researchReferenceAvailability, copy.researchReferenceUnknown],
+              [copy.researchReferencePackage, reference.packageId],
+              [copy.researchReferenceArchive, reference.archiveSha256],
+              [copy.researchReferenceSource, reference.snapshotSha256],
+            ].map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-muted-foreground">{label}</dt><dd className="break-words font-mono">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+    </section>
+  );
+}
+
 function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadReplayHistory>; onChange: () => void }) {
   const copy = useReplayCopy();
   const [removeError, setRemoveError] = useState(false);
@@ -498,6 +562,7 @@ function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadR
           <p className="text-xs text-muted-foreground">{copy.historyAssetSummary(bullish, entries.length - bullish, reviewed)}</p>
         </div>
       )}
+      <ReplayResearchReference asset={selected?.sourceKind === "local_snapshot" ? selected : undefined} />
       {!history ? <p className="mt-2 text-sm">{copy.historyUnavailable}</p>
         : history.length === 0 ? <p className="mt-2 text-sm">{copy.historyEmpty}</p>
         : visible.length === 0 ? <p className="mt-2 text-sm">{copy.historyNoMatches}</p>
