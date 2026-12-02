@@ -5,7 +5,8 @@ import { CandlestickChart } from "@/components/charts/CandlestickChart";
 import type { TradeMarker } from "@/lib/api";
 import {
   advanceReplay, compareReplayExits, decide, finishReplay, newReplay,
-  queueReplayExit, REPLAY_CASES, REPLAY_RISK, replayAccount, type ReplayCase,
+  prepareReplayThesis, queueReplayExit, REPLAY_CASES, REPLAY_RISK, replayAccount, reviewReplayThesis,
+  type ReplayCase, type ReplayThesisDraft, type ReplayThesisError,
 } from "@/lib/trade-replay";
 import { useReplayCopy } from "@/lib/trade-replay-copy";
 import { parseReplaySnapshot, ReplayImportError, type ImportedReplayCase } from "@/lib/trade-replay-import";
@@ -108,10 +109,17 @@ export function TradeReplay() {
 function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean }) {
   const copy = useReplayCopy();
   const [state, setState] = useState(() => newReplay(sample));
+  const maxSessions = sample.bars.length - 1 - sample.decisionIndex;
+  const initialDraft: ReplayThesisDraft = { reason: "", direction: "up", sessions: String(Math.min(5, maxSessions)), invalidationPrice: "" };
+  const [draft, setDraft] = useState(initialDraft);
+  const [thesisError, setThesisError] = useState<ReplayThesisError>();
+  const thesisEditor = useRef<HTMLDetailsElement>(null);
   const bars = useMemo(() => sample.bars.slice(0, state.index + 1), [sample, state.index]);
   const bar = bars[bars.length - 1];
   const complete = state.index === sample.bars.length - 1;
   const account = replayAccount(state, bar);
+  const thesis = state.thesis;
+  const review = reviewReplayThesis(state, sample);
   const markers = useMemo<TradeMarker[]>(() => {
     const fills: TradeMarker[] = [];
     if (state.entry) fills.push({ time: sample.bars[state.entry.index].time, side: "BUY", price: state.entry.price, qty: state.entry.shares });
@@ -131,6 +139,27 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean })
     : state.rejected ? copy.rejected
     : state.exit ? copy.closed
     : state.entry ? copy.holding : copy.choose;
+
+  function updateDraft(values: Partial<ReplayThesisDraft>) {
+    setDraft((current) => ({ ...current, ...values }));
+    setThesisError(undefined);
+  }
+
+  function recordDecision(decision: "long" | "pass") {
+    const prepared = prepareReplayThesis(draft, sample);
+    if (typeof prepared === "string") {
+      setThesisError(prepared);
+      if (thesisEditor.current) thesisEditor.current.open = true;
+      return;
+    }
+    setState((current) => decide(current, decision, prepared ?? undefined));
+  }
+
+  function restart() {
+    setState(newReplay(sample));
+    setDraft(initialDraft);
+    setThesisError(undefined);
+  }
 
   return (
     <>
@@ -166,7 +195,7 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean })
               <button type="button" className={control} disabled={!state.decision || complete} onClick={() => setState((current) => finishReplay(current, sample))}>
                 {copy.finish}
               </button>
-              <button type="button" className={`${control} ms-auto`} onClick={() => setState(newReplay(sample))}>
+              <button type="button" className={`${control} ms-auto`} onClick={restart}>
                 <RotateCcw size={14} aria-hidden="true" /> {copy.reset}
               </button>
             </div>
@@ -177,9 +206,50 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean })
         <section className={`${panel} min-w-0 divide-y`} aria-labelledby="decision-title">
           <div className="space-y-3 p-4">
             <h2 id="decision-title" className="font-semibold">{copy.decision}</h2>
+            {!state.decision && (
+              <details ref={thesisEditor} className="rounded-lg border px-3 py-2 text-sm">
+                <summary className="cursor-pointer font-medium">{copy.recordThesis}</summary>
+                <div className="mt-2 space-y-2">
+                  <p className="text-xs text-muted-foreground">{copy.thesisHelp}</p>
+                  <label className="block">
+                    {copy.thesisReason}
+                    <textarea className="mt-1 block w-full rounded-md border bg-background p-2" rows={3} maxLength={600}
+                      value={draft.reason} onChange={(event) => updateDraft({ reason: event.target.value })} />
+                  </label>
+                  {draft.reason.trim() && (
+                    <>
+                      <label className="block">
+                        {copy.thesisDirection}
+                        <select className="mt-1 block w-full rounded-md border bg-background p-2" value={draft.direction}
+                          onChange={(event) => updateDraft({ direction: event.target.value === "down" ? "down" : "up" })}>
+                          <option value="up">{copy.directionUp}</option>
+                          <option value="down">{copy.directionDown}</option>
+                        </select>
+                      </label>
+                      <label className="block">
+                        {copy.observationSessions}
+                        <input className="mt-1 block w-full rounded-md border bg-background p-2" type="number" min={1} max={maxSessions}
+                          aria-invalid={thesisError === "invalidHorizon"} value={draft.sessions}
+                          onChange={(event) => updateDraft({ sessions: event.target.value })} />
+                      </label>
+                      <label className="block">
+                        {copy.invalidationPrice}
+                        <input className="mt-1 block w-full rounded-md border bg-background p-2" type="text" inputMode="decimal"
+                          aria-invalid={thesisError === "invalidThreshold"} aria-describedby="thesis-invalidation-rule"
+                          value={draft.invalidationPrice} onChange={(event) => updateDraft({ invalidationPrice: event.target.value })} />
+                      </label>
+                      <p id="thesis-invalidation-rule" className="text-xs text-muted-foreground">
+                        {draft.direction === "up" ? copy.invalidationBelow : copy.invalidationAbove}
+                      </p>
+                    </>
+                  )}
+                </div>
+              </details>
+            )}
+            {thesisError && <p className="text-sm text-destructive" role="alert">{copy[thesisError]}</p>}
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" className={primary} disabled={!!state.decision} onClick={() => setState((current) => decide(current, "long"))}>{copy.buy}</button>
-              <button type="button" className={control} disabled={!!state.decision} onClick={() => setState((current) => decide(current, "pass"))}>{copy.pass}</button>
+              <button type="button" className={primary} disabled={!!state.decision} onClick={() => recordDecision("long")}>{copy.buy}</button>
+              <button type="button" className={control} disabled={!!state.decision} onClick={() => recordDecision("pass")}>{copy.pass}</button>
             </div>
             <p aria-live="polite" className="min-h-10 text-sm text-muted-foreground">{decisionStatus}</p>
             <dl className="grid grid-cols-2 gap-3 text-xs text-muted-foreground">
@@ -212,6 +282,35 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean })
           </div>
         </section>
       </div>
+
+      {thesis && (
+        <section className={`${panel} p-4 sm:p-5`} aria-labelledby="thesis-review-title">
+          <h2 id="thesis-review-title" className="text-lg font-semibold">{copy.thesisReview}</h2>
+          <p className="mt-2 whitespace-pre-wrap break-words text-sm">{thesis.reason}</p>
+          <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2 xl:grid-cols-4">
+            {([
+              [copy.referenceClose, `${sample.id} · ${thesis.cutoff} · ${money(thesis.closeCents / 100)} USD`],
+              [copy.thesisDirection, thesis.direction === "up" ? copy.directionUp : copy.directionDown],
+              [copy.observationSessions, thesis.sessions],
+              [copy.invalidationPrice, `${thesis.direction === "up" ? "≤" : "≥"} ${money(thesis.invalidationCents / 100)}`],
+            ] as const).map(([label, value]) => (
+              <div className="min-w-0" key={label}>
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="mt-1 break-words font-mono">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="mt-3 space-y-1 border-t pt-3 text-sm" aria-live="polite">
+            {review ? (
+              <>
+                <p>{review.directionMatched ? copy.directionMatched : copy.directionMissed}</p>
+                <p className="font-mono text-xs text-muted-foreground">{review.date} · {signed(review.priceChangePercent, "%")}</p>
+                <p>{review.invalidatedOn ? copy.invalidatedOn(review.invalidatedOn) : copy.notInvalidated}</p>
+              </>
+            ) : <p className="text-muted-foreground">{copy.thesisPending(thesis.sessions)}</p>}
+          </div>
+        </section>
+      )}
 
       <section className={`${panel} p-4 sm:p-5`} aria-labelledby="comparison-title">
         <h2 id="comparison-title" className="text-lg font-semibold">{copy.comparison}</h2>

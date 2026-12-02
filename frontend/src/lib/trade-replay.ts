@@ -65,6 +65,24 @@ export type Fill = { index: number; price: number; shares: number };
 export type Exit = Fill & { reason: "manual" | "stop" | "sma" };
 type Decision = "long" | "pass";
 
+export type ReplayThesisDraft = {
+  reason: string;
+  direction: "up" | "down";
+  sessions: string;
+  invalidationPrice: string;
+};
+
+type ReplayThesis = Readonly<{
+  reason: string;
+  direction: ReplayThesisDraft["direction"];
+  sessions: number;
+  cutoff: string;
+  closeCents: number;
+  invalidationCents: number;
+}>;
+
+export type ReplayThesisError = "invalidHorizon" | "invalidThreshold";
+
 export type ReplayState = {
   index: number;
   decision: Decision | null;
@@ -72,15 +90,16 @@ export type ReplayState = {
   entry: Fill | null;
   exit: Exit | null;
   rejected: boolean;
+  thesis?: ReplayThesis;
 };
 
 export function newReplay(sample: ReplayCase): ReplayState {
   return { index: sample.decisionIndex, decision: null, pending: null, entry: null, exit: null, rejected: false };
 }
 
-export function decide(state: ReplayState, decision: Decision): ReplayState {
+export function decide(state: ReplayState, decision: Decision, thesis?: ReplayThesis): ReplayState {
   if (state.decision) return state;
-  return { ...state, decision, pending: decision === "long" ? "buy" : null };
+  return { ...state, decision, pending: decision === "long" ? "buy" : null, ...(thesis && { thesis }) };
 }
 
 export function queueReplayExit(state: ReplayState): ReplayState {
@@ -90,6 +109,46 @@ export function queueReplayExit(state: ReplayState): ReplayState {
 
 function cents(price: number): number {
   return Math.round(price * 100);
+}
+
+export function prepareReplayThesis(draft: ReplayThesisDraft, sample: ReplayCase): ReplayThesis | ReplayThesisError | null {
+  if (!draft.reason.trim()) return null;
+  const sessions = Number(draft.sessions);
+  if (!Number.isInteger(sessions) || sessions < 1 || sample.decisionIndex + sessions >= sample.bars.length) {
+    return "invalidHorizon";
+  }
+
+  const anchor = sample.bars[sample.decisionIndex];
+  const closeCents = cents(anchor.close);
+  const invalidationCents = cents(Number(draft.invalidationPrice));
+  if (!/^\d+(?:\.\d{1,2})?$/.test(draft.invalidationPrice)
+    || !Number.isSafeInteger(invalidationCents) || invalidationCents <= 0
+    || (draft.direction === "up" ? invalidationCents >= closeCents : invalidationCents <= closeCents)) {
+    return "invalidThreshold";
+  }
+  return {
+    reason: draft.reason, direction: draft.direction, sessions,
+    cutoff: anchor.time, closeCents, invalidationCents,
+  };
+}
+
+export function reviewReplayThesis(state: ReplayState, sample: ReplayCase) {
+  const thesis = state.thesis;
+  if (!thesis) return null;
+  const horizon = sample.decisionIndex + thesis.sessions;
+  if (state.index < horizon) return null;
+
+  const close = sample.bars[horizon];
+  const change = cents(close.close) - thesis.closeCents;
+  const trigger = sample.bars.slice(sample.decisionIndex + 1, horizon + 1).find((bar) =>
+    thesis.direction === "up" ? cents(bar.close) <= thesis.invalidationCents : cents(bar.close) >= thesis.invalidationCents,
+  );
+  return {
+    date: close.time,
+    priceChangePercent: 100 * change / thesis.closeCents,
+    directionMatched: thesis.direction === "up" ? change > 0 : change < 0,
+    invalidatedOn: trigger?.time ?? null,
+  };
 }
 
 function stopFill(bar: PriceBar, stop: number): number | null {
