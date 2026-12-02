@@ -12,18 +12,33 @@ export function safeGet(key: string): string | null {
   }
 }
 
-export function safeSet(key: string, value: string): void {
+export function safeSet(key: string, value: string): boolean {
   try {
     localStorage.setItem(key, value);
+    return true;
   } catch {
-    /* storage unavailable — preference simply won't persist */
+    return false;
   }
 }
 
-export function safeRemove(key: string): void {
+export function safeRemove(key: string): boolean {
   try {
     localStorage.removeItem(key);
+    return true;
   } catch {
-    /* ignore */
+    return false;
+  }
+}
+
+export function safeStorageKeys(prefix: string): string[] | null {
+  try {
+    const keys: string[] = [];
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(prefix)) keys.push(key);
+    }
+    return keys;
+  } catch {
+    return null;
   }
 }
