@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { ArrowRight, ChartCandlestick, ChevronRight, LockKeyhole, RotateCcw } from "lucide-react";
 import { Link } from "react-router";
 import { CandlestickChart } from "@/components/charts/CandlestickChart";
@@ -11,6 +11,9 @@ import {
 } from "@/lib/trade-replay";
 import { useReplayCopy } from "@/lib/trade-replay-copy";
 import { readReplaySnapshot, ReplayImportError, type ImportedReplayCase } from "@/lib/trade-replay-import";
+import {
+  isReplayHistoryStorageEvent, loadReplayHistory, newReplayHistoryId, removeReplayHistory, saveReplayHistory,
+} from "@/lib/trade-replay-history";
 
 const panel = "rounded-2xl border bg-card";
 const control = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:cursor-not-allowed disabled:opacity-40";
@@ -21,14 +24,36 @@ const decimal = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, max
 const money = (amount: number) => decimal.format(amount);
 const signed = (value: number, suffix = "") => `${value > 0 ? "+" : ""}${money(value)}${suffix}`;
 
+function downloadEvidenceFile(kind: "decision" | "review", evidence: string) {
+  const url = URL.createObjectURL(new Blob([evidence], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `replay-thesis-${kind}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function TradeReplay() {
   const copy = useReplayCopy();
   const [caseId, setCaseId] = useState(REPLAY_CASES[0].id);
   const [imported, setImported] = useState<{ sample: ImportedReplayCase; revision: number }>();
   const [importError, setImportError] = useState<ReplayImportError | "read">();
   const importRevision = useRef(0);
+  const [history, setHistory] = useState(loadReplayHistory);
   const activeImport = caseId === "local" ? imported : undefined;
   const sample = activeImport?.sample ?? REPLAY_CASES.find((item) => item.id === caseId) ?? REPLAY_CASES[0];
+
+  function refreshHistory() {
+    setHistory(loadReplayHistory());
+  }
+
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (isReplayHistoryStorageEvent(event.key)) setHistory(loadReplayHistory());
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
 
   async function importSnapshot(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -103,12 +128,18 @@ export function TradeReplay() {
           </div>
         )}
       </div>
-      <Replay key={activeImport ? `local-${activeImport.revision}` : sample.id} sample={sample} imported={activeImport?.sample} />
+      <ReplayHistory history={history} onChange={refreshHistory} />
+      <Replay key={activeImport ? `local-${activeImport.revision}` : sample.id}
+        sample={sample} imported={activeImport?.sample} onHistoryChange={refreshHistory} />
     </div>
   );
 }
 
-function Replay({ sample, imported }: { sample: ReplayCase; imported?: ImportedReplayCase }) {
+function Replay({ sample, imported, onHistoryChange }: {
+  sample: ReplayCase;
+  imported?: ImportedReplayCase;
+  onHistoryChange: () => void;
+}) {
   const copy = useReplayCopy();
   const [state, setState] = useState(() => newReplay(sample));
   const maxSessions = sample.bars.length - 1 - sample.decisionIndex;
@@ -116,6 +147,8 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported?: ImportedR
   const [draft, setDraft] = useState(initialDraft);
   const [thesisError, setThesisError] = useState<ReplayThesisError>();
   const thesisEditor = useRef<HTMLDetailsElement>(null);
+  const historyKey = useRef<{ id: string; savedAt: string } | null>(null);
+  const [savedHistory, setSavedHistory] = useState<"decision" | "review" | "error">();
   const bars = useMemo(() => sample.bars.slice(0, state.index + 1), [sample, state.index]);
   const bar = bars[bars.length - 1];
   const complete = state.index === sample.bars.length - 1;
@@ -161,19 +194,35 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported?: ImportedR
     setState(newReplay(sample));
     setDraft(initialDraft);
     setThesisError(undefined);
+    historyKey.current = null;
+    setSavedHistory(undefined);
   }
 
   function downloadEvidence(kind: "decision" | "review") {
     const evidence = kind === "decision"
       ? replayDecisionEvidence(state, sample, imported)
       : replayReviewEvidence(state, sample, imported);
-    if (!evidence) return;
-    const url = URL.createObjectURL(new Blob([evidence], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `replay-thesis-${kind}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (evidence) downloadEvidenceFile(kind, evidence);
+  }
+
+  function saveToHistory(kind: "decision" | "review") {
+    try {
+      const reviewFile = kind === "review" ? replayReviewEvidence(state, sample, imported) : null;
+      const decisionFile = reviewFile
+        ? JSON.parse(reviewFile).decision_json as string
+        : replayDecisionEvidence(state, sample, imported);
+      if (!decisionFile || (kind === "review" && !reviewFile)) return;
+      const identity = historyKey.current ?? { id: newReplayHistoryId(), savedAt: new Date().toISOString() };
+      if (!saveReplayHistory({ ...identity, decisionFile, reviewFile })) {
+        setSavedHistory("error");
+        return;
+      }
+      historyKey.current = identity;
+      setSavedHistory(kind);
+      onHistoryChange();
+    } catch {
+      setSavedHistory("error");
+    }
   }
 
   return (
@@ -328,12 +377,23 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported?: ImportedR
           {state.index === sample.decisionIndex && (
             <div className="mt-3 space-y-2">
               <p className="text-xs text-muted-foreground">{copy.evidenceHelp}</p>
-              <button type="button" className={control} onClick={() => downloadEvidence("decision")}>{copy.downloadDecision}</button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={control} onClick={() => saveToHistory("decision")}>{copy.saveThesis}</button>
+                <button type="button" className={control} onClick={() => downloadEvidence("decision")}>{copy.downloadDecision}</button>
+              </div>
             </div>
           )}
           {review && (
-            <button type="button" className={`${control} mt-3`} onClick={() => downloadEvidence("review")}>{copy.downloadReview}</button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className={control} onClick={() => saveToHistory("review")}>{copy.saveReview}</button>
+              <button type="button" className={control} onClick={() => downloadEvidence("review")}>{copy.downloadReview}</button>
+            </div>
           )}
+          {savedHistory === "error"
+            ? <p role="alert" className="mt-2 text-sm text-destructive">{copy.historyWriteError}</p>
+            : savedHistory && <p role="status" className="mt-2 text-sm text-muted-foreground">
+              {savedHistory === "review" ? copy.historyReviewSaved : copy.historyDecisionSaved}
+            </p>}
         </section>
       )}
 
@@ -376,5 +436,80 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported?: ImportedR
         </div>
       </details>
     </>
+  );
+}
+
+function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadReplayHistory>; onChange: () => void }) {
+  const copy = useReplayCopy();
+  const [removeError, setRemoveError] = useState(false);
+
+  function remove(id: string) {
+    if (!window.confirm(copy.confirmRemoveHistory)) return;
+    if (!removeReplayHistory(id)) {
+      setRemoveError(true);
+      return;
+    }
+    setRemoveError(false);
+    onChange();
+  }
+
+  return (
+    <details className={`${panel} p-4 sm:p-5`}>
+      <summary className="cursor-pointer text-lg font-semibold">
+        {copy.thesisHistory}{history && <span className="ms-2 text-sm font-normal text-muted-foreground">({history.length})</span>}
+      </summary>
+      <p className="mt-2 text-sm text-muted-foreground">{copy.historyScope}</p>
+      {!history ? <p className="mt-2 text-sm">{copy.historyUnavailable}</p>
+        : history.length === 0 ? <p className="mt-2 text-sm">{copy.historyEmpty}</p>
+        : (
+          <ul className="mt-3 space-y-2">
+            {history.map((entry) => (
+              <li key={entry.id} className="rounded-lg border">
+                <details className="p-3">
+                  <summary className="cursor-pointer break-words text-sm">
+                    <span className="font-medium">{entry.caseId}</span> · {entry.cutoff} · {entry.outcome ? copy.historyComplete : copy.historyPending}
+                    <time className="ms-2 text-xs text-muted-foreground" dateTime={entry.savedAt}>{new Date(entry.savedAt).toLocaleString()}</time>
+                  </summary>
+                  <p className="mt-3 whitespace-pre-wrap break-words text-sm">{entry.reason}</p>
+                  <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+                    {([
+                      [copy.referenceClose, `${money(entry.closeCents / 100)} USD`],
+                      [copy.thesisDirection, entry.direction === "up" ? copy.directionUp : copy.directionDown],
+                      [copy.observationSessions, entry.sessions],
+                      [copy.invalidationPrice, `${entry.direction === "up" ? "≤" : "≥"} ${money(entry.invalidationCents / 100)}`],
+                      [copy.dataSource, entry.source],
+                      [copy.snapshotId, entry.snapshotId],
+                      [copy.snapshotSha256, entry.snapshotSha256],
+                      [copy.adjustment, entry.adjustment],
+                    ] as const).map(([label, value]) => value === undefined ? null : (
+                      <div key={label} className="min-w-0">
+                        <dt className="text-muted-foreground">{label}</dt><dd className="break-all font-mono">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {entry.outcome && (
+                    <div className="mt-3 space-y-1 border-t pt-3 text-sm">
+                      <p>{entry.outcome.date} · {signed(entry.outcome.priceChangePercent, "%")} · {entry.outcome.directionMatched ? copy.directionMatched : copy.directionMissed}</p>
+                      <p>{entry.outcome.invalidatedOn ? copy.invalidatedOn(entry.outcome.invalidatedOn) : copy.notInvalidated}</p>
+                      <p>{copy.historyPnl} · {signed(Number(entry.outcome.pnlCents) / 100)} USD</p>
+                      {entry.outcome.executionIds.length > 0 && (
+                        <p className="break-all font-mono text-xs">{entry.outcome.executionIds.join(" · ")}</p>
+                      )}
+                    </div>
+                  )}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" className={control} onClick={() => downloadEvidenceFile("decision", entry.decisionFile)}>{copy.downloadDecision}</button>
+                    {entry.reviewFile && (
+                      <button type="button" className={control} onClick={() => downloadEvidenceFile("review", entry.reviewFile!)}>{copy.downloadReview}</button>
+                    )}
+                    <button type="button" className={control} onClick={() => remove(entry.id)}>{copy.removeHistory}</button>
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        )}
+      {removeError && <p role="alert" className="mt-2 text-sm text-destructive">{copy.historyRemoveError}</p>}
+    </details>
   );
 }
