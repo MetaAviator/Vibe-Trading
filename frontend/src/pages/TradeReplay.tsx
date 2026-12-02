@@ -12,7 +12,8 @@ import {
 import { useReplayCopy } from "@/lib/trade-replay-copy";
 import { readReplaySnapshot, ReplayImportError, type ImportedReplayCase } from "@/lib/trade-replay-import";
 import {
-  isReplayHistoryStorageEvent, loadReplayHistory, newReplayHistoryId, removeReplayHistory, saveReplayHistory,
+  groupReplayHistoryByAsset, isReplayHistoryStorageEvent, loadReplayHistory,
+  newReplayHistoryId, removeReplayHistory, saveReplayHistory,
 } from "@/lib/trade-replay-history";
 
 const panel = "rounded-2xl border bg-card";
@@ -442,6 +443,15 @@ function Replay({ sample, imported, onHistoryChange }: {
 function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadReplayHistory>; onChange: () => void }) {
   const copy = useReplayCopy();
   const [removeError, setRemoveError] = useState(false);
+  const [assetKey, setAssetKey] = useState("");
+  const [direction, setDirection] = useState<"" | "up" | "down">("");
+  const assets = groupReplayHistoryByAsset(history ?? []);
+  const selected = assets.find((asset) => asset.key === assetKey);
+  const entries = selected?.entries ?? history ?? [];
+  const visible = direction ? entries.filter((entry) => entry.direction === direction) : entries;
+  const bullish = entries.filter((entry) => entry.direction === "up").length;
+  const reviewed = entries.filter((entry) => entry.outcome).length;
+  const sourceLabel = { synthetic: copy.synthetic, local_snapshot: copy.local, unknown: copy.historyUnknownSource };
 
   function remove(id: string) {
     if (!window.confirm(copy.confirmRemoveHistory)) return;
@@ -459,11 +469,41 @@ function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadR
         {copy.thesisHistory}{history && <span className="ms-2 text-sm font-normal text-muted-foreground">({history.length})</span>}
       </summary>
       <p className="mt-2 text-sm text-muted-foreground">{copy.historyScope}</p>
+      {!!history?.length && (
+        <div className="mt-3 space-y-2">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="min-w-0 text-xs font-medium">
+              {copy.historyAsset}
+              <select className="mt-1 block w-full min-w-0 rounded-md border bg-card px-2 py-2 text-sm"
+                value={selected?.key ?? ""} onChange={(event) => setAssetKey(event.target.value)}>
+                <option value="">{copy.historyAllAssets}</option>
+                {assets.map((asset) => (
+                  <option key={asset.key} value={asset.key}>{asset.caseId} · {sourceLabel[asset.sourceKind]}</option>
+                ))}
+              </select>
+            </label>
+            <label className="min-w-0 text-xs font-medium">
+              {copy.thesisDirection}
+              <select className="mt-1 block w-full min-w-0 rounded-md border bg-card px-2 py-2 text-sm"
+                value={direction} onChange={(event) => {
+                  const value = event.target.value;
+                  setDirection(value === "up" || value === "down" ? value : "");
+                }}>
+                <option value="">{copy.historyAllDirections}</option>
+                <option value="up">{copy.directionUp}</option>
+                <option value="down">{copy.directionDown}</option>
+              </select>
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">{copy.historyAssetSummary(bullish, entries.length - bullish, reviewed)}</p>
+        </div>
+      )}
       {!history ? <p className="mt-2 text-sm">{copy.historyUnavailable}</p>
         : history.length === 0 ? <p className="mt-2 text-sm">{copy.historyEmpty}</p>
+        : visible.length === 0 ? <p className="mt-2 text-sm">{copy.historyNoMatches}</p>
         : (
           <ul className="mt-3 space-y-2">
-            {history.map((entry) => (
+            {visible.map((entry) => (
               <li key={entry.id} className="rounded-lg border">
                 <details className="p-3">
                   <summary className="cursor-pointer break-words text-sm">

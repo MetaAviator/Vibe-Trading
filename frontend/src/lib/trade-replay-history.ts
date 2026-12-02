@@ -2,6 +2,8 @@ import { safeGet, safeRemove, safeSet, safeStorageKeys } from "@/lib/storage";
 
 const PREFIX = "vibe-trading:replay-thesis:v1:";
 
+type ReplayHistorySourceKind = "synthetic" | "local_snapshot" | "unknown";
+
 export type ReplayHistoryFiles = {
   id: string;
   savedAt: string;
@@ -18,6 +20,7 @@ type ReplayHistoryEntry = ReplayHistoryFiles & {
   sessions: number;
   invalidationCents: number;
   source: string;
+  sourceKind: ReplayHistorySourceKind;
   snapshotId?: string;
   snapshotSha256?: string;
   adjustment?: string;
@@ -79,6 +82,7 @@ function parseEntry(id: string, text: string): ReplayHistoryEntry | null {
       id, savedAt, decisionFile, reviewFile, caseId: decision.case_id, reason: decision.reason, cutoff: decision.cutoff,
       closeCents: decision.reference_close_cents, direction: decision.direction, sessions: decision.sessions,
       invalidationCents: decision.invalidation_cents, source: source.label,
+      sourceKind: source.kind === "synthetic" || source.kind === "local_snapshot" ? source.kind : "unknown",
       snapshotId: typeof source.snapshot_id === "string" ? source.snapshot_id : undefined,
       snapshotSha256: typeof source.snapshot_sha256 === "string" ? source.snapshot_sha256 : undefined,
       adjustment: typeof source.adjustment === "string" ? source.adjustment : undefined,
@@ -97,6 +101,24 @@ export function loadReplayHistory(): ReplayHistoryEntry[] | null {
     const entry = raw && parseEntry(key.slice(PREFIX.length), raw);
     return entry ? [entry] : [];
   }).sort((left, right) => right.savedAt.localeCompare(left.savedAt) || right.id.localeCompare(left.id));
+}
+
+export function groupReplayHistoryByAsset(history: readonly ReplayHistoryEntry[]) {
+  const groups = new Map<string, {
+    key: string;
+    caseId: string;
+    sourceKind: ReplayHistorySourceKind;
+    entries: ReplayHistoryEntry[];
+  }>();
+  for (const entry of history) {
+    const { caseId, sourceKind } = entry;
+    const key = `${sourceKind}:${caseId}`;
+    const group = groups.get(key);
+    if (group) group.entries.push(entry);
+    else groups.set(key, { key, caseId, sourceKind, entries: [entry] });
+  }
+  return Array.from(groups.values()).sort((left, right) =>
+    left.caseId.localeCompare(right.caseId) || left.sourceKind.localeCompare(right.sourceKind));
 }
 
 export function isReplayHistoryStorageEvent(key: string | null): boolean {

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { loadReplayHistory, saveReplayHistory } from "@/lib/trade-replay-history";
+import { decide, finishReplay, newReplay, prepareReplayThesis, REPLAY_CASES, replayDecisionEvidence, replayReviewEvidence } from "@/lib/trade-replay";
 import { TradeReplay } from "../TradeReplay";
 
 vi.mock("@/components/charts/CandlestickChart", () => ({
@@ -81,4 +82,52 @@ test("browser write failure preserves replay and evidence download", () => {
   } finally {
     store.mockRestore();
   }
+});
+
+test("filters saved views by asset and direction without combining synthetic and imported aliases", () => {
+  function saveNote(id: string, sample: typeof REPLAY_CASES[number], direction: "up" | "down", review: boolean,
+    provenance?: { source: string; snapshotId: string; adjustment: string }) {
+    const reference = sample.bars[sample.decisionIndex].close;
+    const thesis = prepareReplayThesis({
+      reason: id, direction, sessions: "1",
+      invalidationPrice: (reference + (direction === "up" ? -1 : 1)).toFixed(2),
+    }, sample);
+    if (!thesis || typeof thesis === "string") throw new Error("invalid fixture");
+    const state = decide(newReplay(sample), "pass", thesis);
+    expect(saveReplayHistory({
+      id, savedAt: "2026-12-02T12:00:00.000Z", decisionFile: replayDecisionEvidence(state, sample, provenance)!,
+      reviewFile: review ? replayReviewEvidence(finishReplay(state, sample), sample, provenance) : null,
+    })).toBe(true);
+  }
+
+  saveNote("Synthetic bullish", REPLAY_CASES[0], "up", true);
+  saveNote("Synthetic bearish", REPLAY_CASES[0], "down", false);
+  saveNote("Imported alias", REPLAY_CASES[0], "down", false, { source: "Fixture source", snapshotId: "alias", adjustment: "raw" });
+  saveNote("Second asset", REPLAY_CASES[1], "up", false);
+
+  render(<TradeReplay />, { wrapper: MemoryRouter });
+  const summary = screen.getByText("Judgment history", { exact: true });
+  fireEvent.click(summary);
+  const history = within(summary.closest("details")!);
+  const asset = history.getByLabelText("Asset");
+  const direction = history.getByLabelText("Expected direction");
+  const chooseAsset = (label: string) => fireEvent.change(asset, {
+    target: { value: (history.getByRole("option", { name: label }) as HTMLOptionElement).value },
+  });
+
+  chooseAsset("DEMO-A · Synthetic data");
+  expect(history.getByText("Bullish 1 · Bearish 1 · Reviewed 1")).toBeInTheDocument();
+  expect(history.getByText("Synthetic bullish")).toBeInTheDocument();
+  expect(history.getByText("Synthetic bearish")).toBeInTheDocument();
+  expect(history.queryByText("Imported alias")).not.toBeInTheDocument();
+  expect(history.queryByText("Second asset")).not.toBeInTheDocument();
+  fireEvent.change(direction, { target: { value: "down" } });
+  expect(history.queryByText("Synthetic bullish")).not.toBeInTheDocument();
+  expect(history.getByText("Synthetic bearish")).toBeInTheDocument();
+  chooseAsset("DEMO-A · Local snapshot");
+  expect(history.getByText("Imported alias")).toBeInTheDocument();
+  expect(history.getByText("Fixture source")).toBeInTheDocument();
+  fireEvent.change(direction, { target: { value: "up" } });
+  expect(history.getByText("No judgments match these filters.")).toBeInTheDocument();
+  expect(screen.getByLabelText("Practice case")).toHaveValue("DEMO-A");
 });
