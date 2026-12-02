@@ -70,7 +70,7 @@ test("anchors an imported thesis to its own cutoff and discards it on case chang
     decisionDate: sample.bars[sample.decisionIndex].time, bars: sample.bars.slice(0, sample.decisionIndex + 2),
   };
   fireEvent.change(screen.getByLabelText("Import OHLCV file"), {
-    target: { files: [{ text: async () => JSON.stringify(snapshot) }] },
+    target: { files: [{ arrayBuffer: async () => new TextEncoder().encode(JSON.stringify(snapshot)).buffer }] },
   });
   expect(await screen.findByText("thesis-fixture")).toBeInTheDocument();
   fireEvent.click(screen.getByText("Record a thesis (optional)"));
@@ -87,4 +87,49 @@ test("anchors an imported thesis to its own cutoff and discards it on case chang
 
   fireEvent.change(screen.getByLabelText("Practice case"), { target: { value: "DEMO-B" } });
   expect(screen.queryByRole("region", { name: "Thesis review" })).not.toBeInTheDocument();
+});
+
+test("download buttons preserve locked bytes and the actual simulated fills", async () => {
+  const create = vi.fn((_blob: Blob) => "blob:replay-test");
+  const revoke = vi.fn();
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = create;
+    static revokeObjectURL = revoke;
+  });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.useFakeTimers();
+  try {
+    render(<TradeReplay />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByText("Record a thesis (optional)"));
+    fireEvent.change(screen.getByLabelText("Reason for your view"), { target: { value: "Two days." } });
+    fireEvent.change(screen.getByLabelText("Observation sessions"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Invalidation price (USD)"), { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: "Go long" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download locked decision" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Queue exit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download review evidence" }));
+    expect(click.mock.contexts.map((context) => (context as HTMLAnchorElement).download))
+      .toEqual(["replay-thesis-decision.json", "replay-thesis-review.json"]);
+    expect(create).toHaveBeenCalledTimes(2);
+
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
+    const [decision, review] = await Promise.all(create.mock.calls.map(([blob]) => new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    })));
+    const exported = JSON.parse(review);
+    expect(exported.decision_json).toBe(decision);
+    expect(exported.simulation.pnl_cents).toBe("3825");
+    expect(exported.simulation.fills.map((fill: { execution_id: string }) => fill.execution_id))
+      .toEqual(["BUY@2025-03-13", "SELL@2025-03-14"]);
+  } finally {
+    vi.useRealTimers();
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

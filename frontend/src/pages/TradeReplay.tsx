@@ -6,10 +6,11 @@ import type { TradeMarker } from "@/lib/api";
 import {
   advanceReplay, compareReplayExits, decide, finishReplay, newReplay,
   prepareReplayThesis, queueReplayExit, REPLAY_CASES, REPLAY_RISK, replayAccount, reviewReplayThesis,
+  replayDecisionEvidence, replayFillId, replayReviewEvidence,
   type ReplayCase, type ReplayThesisDraft, type ReplayThesisError,
 } from "@/lib/trade-replay";
 import { useReplayCopy } from "@/lib/trade-replay-copy";
-import { parseReplaySnapshot, ReplayImportError, type ImportedReplayCase } from "@/lib/trade-replay-import";
+import { readReplaySnapshot, ReplayImportError, type ImportedReplayCase } from "@/lib/trade-replay-import";
 
 const panel = "rounded-2xl border bg-card";
 const control = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:cursor-not-allowed disabled:opacity-40";
@@ -37,7 +38,7 @@ export function TradeReplay() {
     setImportError(undefined);
 
     try {
-      const parsed = parseReplaySnapshot(await file.text());
+      const parsed = await readReplaySnapshot(file);
       if (revision !== importRevision.current) return;
       setImported({ sample: parsed, revision });
       setCaseId("local");
@@ -89,6 +90,7 @@ export function TradeReplay() {
               {([
                 [copy.dataSource, activeImport.sample.source],
                 [copy.snapshotId, activeImport.sample.snapshotId],
+                [copy.snapshotSha256, activeImport.sample.snapshotSha256 ?? copy.snapshotSha256Unavailable],
                 [copy.adjustment, activeImport.sample.adjustment],
                 [copy.cutoff, activeImport.sample.decisionDate],
               ] as const).map(([label, value]) => (
@@ -101,12 +103,12 @@ export function TradeReplay() {
           </div>
         )}
       </div>
-      <Replay key={activeImport ? `local-${activeImport.revision}` : sample.id} sample={sample} imported={!!activeImport} />
+      <Replay key={activeImport ? `local-${activeImport.revision}` : sample.id} sample={sample} imported={activeImport?.sample} />
     </div>
   );
 }
 
-function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean }) {
+function Replay({ sample, imported }: { sample: ReplayCase; imported?: ImportedReplayCase }) {
   const copy = useReplayCopy();
   const [state, setState] = useState(() => newReplay(sample));
   const maxSessions = sample.bars.length - 1 - sample.decisionIndex;
@@ -159,6 +161,19 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean })
     setState(newReplay(sample));
     setDraft(initialDraft);
     setThesisError(undefined);
+  }
+
+  function downloadEvidence(kind: "decision" | "review") {
+    const evidence = kind === "decision"
+      ? replayDecisionEvidence(state, sample, imported)
+      : replayReviewEvidence(state, sample, imported);
+    if (!evidence) return;
+    const url = URL.createObjectURL(new Blob([evidence], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `replay-thesis-${kind}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (
@@ -275,6 +290,7 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean })
                     <span className="font-medium">{fill.side === "BUY" ? copy.buyFill : exitLabel[state.exit!.reason]}</span>
                     <span className="font-mono">{fill.qty} × {money(fill.price)}</span>
                     <time className="font-mono text-muted-foreground">{fill.time}</time>
+                    {thesis && <code className="col-span-2 break-all text-muted-foreground">{replayFillId(fill.side, fill.time)}</code>}
                   </li>
                 ))}
               </ul>
@@ -309,6 +325,15 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean })
               </>
             ) : <p className="text-muted-foreground">{copy.thesisPending(thesis.sessions)}</p>}
           </div>
+          {state.index === sample.decisionIndex && (
+            <div className="mt-3 space-y-2">
+              <p className="text-xs text-muted-foreground">{copy.evidenceHelp}</p>
+              <button type="button" className={control} onClick={() => downloadEvidence("decision")}>{copy.downloadDecision}</button>
+            </div>
+          )}
+          {review && (
+            <button type="button" className={`${control} mt-3`} onClick={() => downloadEvidence("review")}>{copy.downloadReview}</button>
+          )}
         </section>
       )}
 

@@ -90,6 +90,7 @@ export type ReplayState = {
   entry: Fill | null;
   exit: Exit | null;
   rejected: boolean;
+  exitRequestedIndex?: number;
   thesis?: ReplayThesis;
 };
 
@@ -104,7 +105,7 @@ export function decide(state: ReplayState, decision: Decision, thesis?: ReplayTh
 
 export function queueReplayExit(state: ReplayState): ReplayState {
   if (!state.entry || state.exit || state.pending) return state;
-  return { ...state, pending: "sell" };
+  return { ...state, pending: "sell", exitRequestedIndex: state.index };
 }
 
 function cents(price: number): number {
@@ -151,6 +152,85 @@ export function reviewReplayThesis(state: ReplayState, sample: ReplayCase) {
   };
 }
 
+type ReplayProvenance = {
+  source: string;
+  snapshotId: string;
+  adjustment: string;
+  snapshotSha256?: string;
+};
+
+function decisionEvidenceJson(state: ReplayState, sample: ReplayCase, provenance?: ReplayProvenance) {
+  const thesis = state.thesis;
+  if (!state.decision || !thesis) return null;
+  const snapshotSha256 = provenance?.snapshotSha256;
+  return JSON.stringify({
+    schema_version: 3,
+    kind: "replay_thesis_decision",
+    case_id: sample.id,
+    currency: "USD",
+    source: {
+      kind: provenance ? "local_snapshot" : "synthetic",
+      label: provenance?.source ?? "Built-in synthetic OHLCV",
+      snapshot_id: provenance?.snapshotId ?? null,
+      adjustment: provenance?.adjustment ?? null,
+      ...(snapshotSha256 && { snapshot_sha256: snapshotSha256 }),
+    },
+    cutoff: thesis.cutoff,
+    reference_close_cents: thesis.closeCents,
+    decision: state.decision,
+    reason: thesis.reason,
+    direction: thesis.direction,
+    sessions: thesis.sessions,
+    invalidation_cents: thesis.invalidationCents,
+    trade_stop: sample.stop,
+  }, null, 2) + "\n";
+}
+
+export function replayDecisionEvidence(state: ReplayState, sample: ReplayCase, provenance?: ReplayProvenance) {
+  return state.index === sample.decisionIndex ? decisionEvidenceJson(state, sample, provenance) : null;
+}
+
+export function replayReviewEvidence(state: ReplayState, sample: ReplayCase, provenance?: ReplayProvenance) {
+  const result = reviewReplayThesis(state, sample);
+  if (!result || !state.thesis) return null;
+  const decision = decisionEvidenceJson(state, sample, provenance);
+  if (!decision) return null;
+  const horizon = sample.decisionIndex + state.thesis.sessions;
+  const observations = sample.bars.slice(sample.decisionIndex + 1, horizon + 1)
+    .map((bar) => ({ date: bar.time, open: bar.open, low: bar.low, close_cents: cents(bar.close) }));
+  const entry = state.entry && state.entry.index <= horizon ? state.entry : null;
+  const exit = state.exit && state.exit.index <= horizon ? state.exit : null;
+  const ledger = replayLedger({ entry, exit }, sample.bars[horizon]);
+  const fills = [
+    ...(entry ? [evidenceFill(sample, entry, "BUY", "next_open")] : []),
+    ...(exit ? [evidenceFill(sample, exit, "SELL", exit.reason)] : []),
+  ];
+  return JSON.stringify({
+    schema_version: 2,
+    kind: "replay_thesis_review",
+    decision_json: decision,
+    observations,
+    result: { date: result.date, direction_matched: result.directionMatched, invalidated_on: result.invalidatedOn },
+    simulation: {
+      exit_requested_on: state.exitRequestedIndex !== undefined && state.exitRequestedIndex < horizon
+        ? sample.bars[state.exitRequestedIndex].time : null,
+      entry_rejected: state.rejected,
+      fills,
+      shares_at_horizon: ledger.shares,
+      pnl_cents: ledger.pnlCents.toString(),
+    },
+  }, null, 2) + "\n";
+}
+
+export function replayFillId(side: "BUY" | "SELL", date: string) {
+  return `${side}@${date}`;
+}
+
+function evidenceFill(sample: ReplayCase, fill: Fill, side: "BUY" | "SELL", reason: string) {
+  const date = sample.bars[fill.index].time;
+  return { execution_id: replayFillId(side, date), date, side, price_cents: cents(fill.price), shares: fill.shares, reason };
+}
+
 function stopFill(bar: PriceBar, stop: number): number | null {
   if (bar.open <= stop) return bar.open;
   return bar.low <= stop ? stop : null;
@@ -187,13 +267,19 @@ export function finishReplay(state: ReplayState, sample: ReplayCase): ReplayStat
   return next;
 }
 
-export function replayAccount(state: ReplayState, bar: PriceBar) {
-  const spent = state.entry ? cents(state.entry.price) * state.entry.shares : 0;
-  const proceeds = state.exit ? cents(state.exit.price) * state.exit.shares : 0;
+function replayLedger(state: Pick<ReplayState, "entry" | "exit">, bar: PriceBar) {
+  const spent = state.entry ? BigInt(cents(state.entry.price)) * BigInt(state.entry.shares) : 0n;
+  const proceeds = state.exit ? BigInt(cents(state.exit.price)) * BigInt(state.exit.shares) : 0n;
   const shares = state.exit ? 0 : (state.entry?.shares ?? 0);
-  const cash = cents(REPLAY_CASH) - spent + proceeds;
-  const equity = cash + cents(bar.close) * shares;
-  return { shares, cash: cash / 100, equity: equity / 100, pnl: (equity - cents(REPLAY_CASH)) / 100 };
+  const initialCash = BigInt(cents(REPLAY_CASH));
+  const cashCents = initialCash - spent + proceeds;
+  const equityCents = cashCents + BigInt(cents(bar.close)) * BigInt(shares);
+  return { shares, cashCents, equityCents, pnlCents: equityCents - initialCash };
+}
+
+export function replayAccount(state: ReplayState, bar: PriceBar) {
+  const { shares, cashCents, equityCents, pnlCents } = replayLedger(state, bar);
+  return { shares, cash: Number(cashCents) / 100, equity: Number(equityCents) / 100, pnl: Number(pnlCents) / 100 };
 }
 
 export function compareReplayExits(sample: ReplayCase, entry: Fill, visibleIndex: number) {

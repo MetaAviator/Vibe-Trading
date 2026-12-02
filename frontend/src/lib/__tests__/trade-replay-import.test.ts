@@ -1,4 +1,5 @@
-import { parseReplaySnapshot, ReplayImportError } from "../trade-replay-import";
+import { createHash, webcrypto } from "node:crypto";
+import { parseReplaySnapshot, readReplaySnapshot, ReplayImportError } from "../trade-replay-import";
 
 function snapshot() {
   return {
@@ -21,6 +22,30 @@ function snapshot() {
 }
 
 const parse = (value: unknown) => parseReplaySnapshot(JSON.stringify(value));
+
+test("hashes the original file bytes, including BOM and line endings", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  try {
+    const bytes = new TextEncoder().encode("\uFEFF" + JSON.stringify(snapshot(), null, 2).replaceAll("\n", "\r\n"));
+    const file = { arrayBuffer: async () => bytes.buffer } as File;
+    const result = await readReplaySnapshot(file);
+    expect(result.snapshotSha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+    expect(result.bars).toHaveLength(22);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("retains ordinary snapshot imports when SHA256 is unavailable", async () => {
+  vi.stubGlobal("crypto", {});
+  try {
+    const bytes = new TextEncoder().encode(JSON.stringify(snapshot()));
+    const file = { arrayBuffer: async () => bytes.buffer } as File;
+    expect(await readReplaySnapshot(file)).toEqual(parse(snapshot()));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 test("preserves snapshot provenance and applies the exact date cutoff after ordering bars", () => {
   const input = snapshot();
