@@ -6,7 +6,7 @@ import type { TradeMarker } from "@/lib/api";
 import {
   advanceReplay, compareReplayExits, decide, finishReplay, newReplay,
   prepareReplayThesis, queueReplayExit, REPLAY_CASES, REPLAY_RISK, replayAccount, reviewReplayThesis,
-  replayDecisionEvidence, replayReviewEvidence,
+  replayDecisionEvidence, replayFillId, replayReviewEvidence,
   type ReplayCase, type ReplayThesisDraft, type ReplayThesisError,
 } from "@/lib/trade-replay";
 import { useReplayCopy } from "@/lib/trade-replay-copy";
@@ -290,6 +290,7 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported?: ImportedR
                     <span className="font-medium">{fill.side === "BUY" ? copy.buyFill : exitLabel[state.exit!.reason]}</span>
                     <span className="font-mono">{fill.qty} × {money(fill.price)}</span>
                     <time className="font-mono text-muted-foreground">{fill.time}</time>
+                    {thesis && <code className="col-span-2 break-all text-muted-foreground">{replayFillId(fill.side, fill.time)}</code>}
                   </li>
                 ))}
               </ul>

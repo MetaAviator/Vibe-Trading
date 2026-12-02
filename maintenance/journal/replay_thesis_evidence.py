@@ -21,6 +21,11 @@ _DECISION_FIELDS = {
 }
 _REVIEW_FIELDS = {"schema_version", "kind", "decision_json", "observations", "result"}
 _SOURCE_FIELDS = {"kind", "label", "snapshot_id", "adjustment"}
+_OBSERVATION_FIELDS = {"date", "close_cents"}
+_SIMULATION_FIELDS = {"exit_requested_on", "entry_rejected", "fills", "shares_at_horizon", "pnl_cents"}
+_FILL_FIELDS = {"execution_id", "date", "side", "price_cents", "shares", "reason"}
+_REPLAY_CASH_CENTS = 1_000_000
+_REPLAY_RISK_CENTS = 10_000
 _ADJUSTMENTS = ("raw", "split", "split_dividend", "split_dividend_additive")
 _BROWSER_WHITESPACE = (
     " \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006"
@@ -41,14 +46,16 @@ def _reject_constant(value: str) -> None:
     raise ValueError(f"non-finite JSON value: {value}")
 
 
-def _read_object(data: bytes, fields: set[str], name: str) -> dict:
+def _read_object(data: bytes, name: str) -> dict:
     if len(data) > _MAX_BYTES:
         raise ValueError("evidence is too large")
     try:
         value = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise ValueError("invalid UTF-8 JSON evidence") from error
-    return _object(value, fields, name)
+    if not isinstance(value, dict):
+        raise ValueError(f"invalid {name} fields")
+    return value
 
 
 def _object(value: Any, fields: set[str], name: str) -> dict:
@@ -92,8 +99,10 @@ def _match_digest(actual: str, expected: str, name: str) -> None:
 
 
 def _decision(data: bytes) -> dict:
-    record = _read_object(data, _DECISION_FIELDS, "decision")
-    _check_version(record, "replay_thesis_decision", (1, 2))
+    record = _read_object(data, "decision")
+    simulation = record.get("schema_version") == 3
+    _object(record, _DECISION_FIELDS | {"trade_stop"} if simulation else _DECISION_FIELDS, "decision")
+    _check_version(record, "replay_thesis_decision", (1, 2, 3))
     if record["currency"] != "USD" or record["decision"] not in ("long", "pass") or record["direction"] not in ("up", "down"):
         raise ValueError("invalid currency, decision, or direction")
     _day(record["cutoff"], "cutoff")
@@ -105,9 +114,12 @@ def _decision(data: bytes) -> dict:
     if (record["direction"] == "up" and threshold >= close) or (record["direction"] == "down" and threshold <= close):
         raise ValueError("invalidation price is on the wrong side of the reference close")
 
-    bound = record["schema_version"] == 2
+    if simulation:
+        _price(record["trade_stop"])
+    source = record["source"]
+    bound = record["schema_version"] == 2 or (simulation and isinstance(source, dict) and "snapshot_sha256" in source)
     fields = _SOURCE_FIELDS | {"snapshot_sha256"} if bound else _SOURCE_FIELDS
-    source = _object(record["source"], fields, "source")
+    source = _object(source, fields, "source")
     _text(source["label"], "source label")
     if bound:
         digest = _text(source["snapshot_sha256"], "snapshot SHA256")
@@ -125,23 +137,27 @@ def _decision(data: bytes) -> dict:
 def decision_summary(data: bytes) -> dict:
     record = _decision(data)
     summary = {"decision_sha256": sha256(data).hexdigest(), "case_id": record["case_id"], "cutoff": record["cutoff"]}
-    if record["schema_version"] == 2:
+    if "snapshot_sha256" in record["source"]:
         summary["snapshot_sha256"] = record["source"]["snapshot_sha256"]
     return summary
 
 
-def _snapshot_close(value: Any) -> int:
+def _price(value: Any) -> float:
     # The browser parses JSON numbers as binary64 and rounds positive USD prices to cents.
     if type(value) not in (int, float):
-        raise ValueError("snapshot close must be numeric")
+        raise ValueError("replay price must be numeric")
     try:
-        scaled = float(value) * 100
+        price = float(value)
     except OverflowError as error:
-        raise ValueError("snapshot close exceeds the supported range") from error
-    if not math.isfinite(scaled) or scaled <= 0 or scaled > _MAX_SAFE_INTEGER:
-        raise ValueError("snapshot close exceeds the supported range")
-    fraction, integral = math.modf(scaled)
-    return _positive_integer(int(integral) + int(fraction >= 0.5), "snapshot close")
+        raise ValueError("replay price exceeds the supported range") from error
+    if not 0.5 <= price * 100 <= _MAX_SAFE_INTEGER:
+        raise ValueError("replay price exceeds the supported range")
+    return price
+
+
+def _cents(price: float) -> int:
+    fraction, integral = math.modf(price * 100)
+    return int(integral) + int(fraction >= 0.5)
 
 
 def _verify_snapshot(data: bytes, record: dict, observations: list) -> None:
@@ -172,22 +188,88 @@ def _verify_snapshot(data: bytes, record: dict, observations: list) -> None:
     rows = snapshot.get("bars")
     if not isinstance(rows, list):
         raise ValueError("snapshot bars must be an array")
-    closes = {}
+    simulation = record["schema_version"] == 3
+    if simulation and _price(snapshot.get("stop")) != record["trade_stop"]:
+        raise ValueError("snapshot stop does not match the decision")
+    indexed = {}
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("snapshot bar must be an object")
         day = _day(row.get("time"), "snapshot date")
-        if day in closes:
+        if day in indexed:
             raise ValueError(f"duplicate snapshot date: {day}")
-        closes[day] = _snapshot_close(row.get("close"))
+        values = {"date": day, "close_cents": _cents(_price(row.get("close")))}
+        if simulation:
+            values.update(open=_price(row.get("open")), low=_price(row.get("low")))
+        indexed[day] = values
 
     cutoff = record["cutoff"]
-    if closes.get(cutoff) != record["reference_close_cents"]:
+    if indexed.get(cutoff, {}).get("close_cents") != record["reference_close_cents"]:
         raise ValueError("snapshot reference close does not match the decision cutoff")
-    dates = sorted(day for day in closes if day > cutoff)[:record["sessions"]]
-    expected = [{"date": day, "close_cents": closes[day]} for day in dates]
+    dates = sorted(day for day in indexed if day > cutoff)[:record["sessions"]]
+    expected = [indexed[day] for day in dates]
     if expected != observations:
         raise ValueError("observations differ from the first snapshot sessions after the cutoff")
+
+
+def _fill(side: str, day: str, price: float, shares: int, reason: str) -> dict:
+    return {
+        "execution_id": f"{side}@{day}", "date": day, "side": side, "price_cents": _cents(price),
+        "shares": shares, "reason": reason,
+    }
+
+
+def _verify_simulation(value: Any, record: dict, observations: list[dict]) -> dict:
+    declared = _object(value, _SIMULATION_FIELDS, "simulation")
+    request = declared["exit_requested_on"]
+    if request is not None and request not in [row["date"] for row in observations[:-1]]:
+        raise ValueError("exit request must precede a session in the observation window")
+
+    stop = _price(record["trade_stop"])
+    stop_cents = _cents(stop)
+    cash = _REPLAY_CASH_CENTS
+    shares = 0
+    fills = []
+    entry_rejected = False
+    exit_pending = False
+    for index, row in enumerate(observations):
+        day, opening, low = row["date"], _price(row["open"]), _price(row["low"])
+        if low > opening or _cents(low) > row["close_cents"]:
+            raise ValueError("observation low exceeds its open or close")
+        if index == 0 and record["decision"] == "long":
+            open_cents = _cents(opening)
+            risk = open_cents - stop_cents
+            shares = min(_REPLAY_RISK_CENTS // risk, cash // open_cents) if risk > 0 else 0
+            entry_rejected = shares == 0
+            if shares:
+                fills.append(_fill("BUY", day, opening, shares, "next_open"))
+                cash -= open_cents * shares
+        if shares and (exit_pending or low <= stop):
+            manual = exit_pending and opening > stop
+            price = opening if manual or opening <= stop else stop
+            fills.append(_fill("SELL", day, price, shares, "manual" if manual else "stop"))
+            cash += _cents(price) * shares
+            shares = 0
+        exit_pending = day == request
+        if exit_pending and not shares:
+            raise ValueError("exit requests require an open position")
+
+    pnl_cents = cash + observations[-1]["close_cents"] * shares - _REPLAY_CASH_CENTS
+    expected = {
+        "exit_requested_on": request, "entry_rejected": entry_rejected, "fills": fills,
+        "shares_at_horizon": shares, "pnl_cents": str(pnl_cents),
+    }
+    if type(declared["entry_rejected"]) is not bool or type(declared["shares_at_horizon"]) is not int:
+        raise ValueError("invalid simulation result types")
+    if not isinstance(declared["fills"], list) or len(declared["fills"]) != len(fills):
+        raise ValueError("invalid simulation fills")
+    for claimed in declared["fills"]:
+        fill = _object(claimed, _FILL_FIELDS, "fill")
+        _positive_integer(fill["price_cents"], "fill price")
+        _positive_integer(fill["shares"], "fill shares")
+    if expected != declared:
+        raise ValueError("simulation result does not match the observations and exit request")
+    return expected
 
 
 def verify_review(
@@ -198,12 +280,16 @@ def verify_review(
     review_digest = sha256(data).hexdigest()
     if expected_review_sha256 is not None:
         _match_digest(review_digest, expected_review_sha256, "review")
-    review = _read_object(data, _REVIEW_FIELDS, "review")
-    _check_version(review, "replay_thesis_review")
+    review = _read_object(data, "review")
+    simulation = review.get("schema_version") == 2
+    _object(review, _REVIEW_FIELDS | {"simulation"} if simulation else _REVIEW_FIELDS, "review")
+    _check_version(review, "replay_thesis_review", (1, 2))
     original = _text(review["decision_json"], "embedded decision").encode("utf-8")
     decision_digest = sha256(original).hexdigest()
     _match_digest(decision_digest, expected_decision_sha256, "decision")
     record = _decision(original)
+    if simulation != (record["schema_version"] == 3):
+        raise ValueError("review and decision simulation versions do not match")
     observations = review["observations"]
     if not isinstance(observations, list) or len(observations) != record["sessions"]:
         raise ValueError("observations must cover exactly the specified number of sessions")
@@ -213,8 +299,9 @@ def verify_review(
     last_date = record["cutoff"]
     threshold = record["invalidation_cents"]
     close = record["reference_close_cents"]
+    fields = _OBSERVATION_FIELDS | {"open", "low"} if simulation else _OBSERVATION_FIELDS
     for value in observations:
-        row = _object(value, {"date", "close_cents"}, "observation")
+        row = _object(value, fields, "observation")
         day = _day(row["date"], "observation date")
         if day <= last_date:
             raise ValueError("observations must strictly increase after the decision cutoff")
@@ -235,13 +322,14 @@ def verify_review(
     if type(declared["direction_matched"]) is not bool or declared != result:
         raise ValueError("declared result does not match the observed closes")
 
-    bound = record["schema_version"] == 2
+    bound = "snapshot_sha256" in record["source"]
     if bound:
         if snapshot is None:
             raise ValueError("the original bound snapshot is required")
         _verify_snapshot(snapshot, record, observations)
     elif snapshot is not None:
         raise ValueError("this decision has no bound snapshot SHA256")
+    trade_result = _verify_simulation(review["simulation"], record, observations) if simulation else None
 
     return {
         "status": "ok", "decision_sha256": decision_digest, "review_sha256": review_digest,
@@ -252,6 +340,7 @@ def verify_review(
         "invalidation_cents": threshold, "close_cents": close, "price_change_percent": str(percent),
         **result,
         **({"snapshot_checked": True} if bound else {}),
+        **({"simulation": trade_result} if trade_result is not None else {}),
     }
 
 

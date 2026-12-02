@@ -142,3 +142,91 @@ def test_bound_source_rejects_a_different_reference_close(bound_receipt):
     review["decision_json"] = modified.decode()
     with pytest.raises(ValueError, match="snapshot reference close"):
         verify_review(_encode(review), expected_decision_sha256=sha256(modified).hexdigest(), snapshot=raw)
+
+
+@pytest.fixture
+def simulated_receipt(receipt):
+    review, _ = receipt
+    decision = json.loads(review["decision_json"])
+    decision.update(schema_version=3, decision="long", trade_stop=43.5)
+    locked = _encode(decision)
+    review.update(schema_version=2, decision_json=locked.decode())
+    review["observations"][0].update(open=45.7, low=44.0)
+    review["observations"][1].update(open=46.55, low=46.0)
+    review["simulation"] = {
+        "exit_requested_on": "2025-03-13", "entry_rejected": False, "shares_at_horizon": 0, "pnl_cents": "3825",
+        "fills": [
+            {"execution_id": "BUY@2025-03-13", "date": "2025-03-13", "side": "BUY",
+             "price_cents": 4570, "shares": 45, "reason": "next_open"},
+            {"execution_id": "SELL@2025-03-14", "date": "2025-03-14", "side": "SELL",
+             "price_cents": 4655, "shares": 45, "reason": "manual"},
+        ],
+    }
+    return review, sha256(locked).hexdigest()
+
+
+def test_replays_valid_fills_and_exact_pnl(simulated_receipt):
+    review, digest = simulated_receipt
+    assert verify_review(_encode(review), expected_decision_sha256=digest)["simulation"] == review["simulation"]
+
+
+def test_open_position_is_marked_at_horizon(simulated_receipt):
+    review, digest = simulated_receipt
+    review["simulation"].update(exit_requested_on=None, shares_at_horizon=45, pnl_cents="7200")
+    review["simulation"]["fills"].pop()
+    assert verify_review(_encode(review), expected_decision_sha256=digest)["simulation"]["pnl_cents"] == "7200"
+
+
+@pytest.mark.parametrize(("opening", "low", "price", "reason", "pnl"), [
+    (42, 41.5, 4200, "stop", "-16650"),
+    (43.501, 43.5005, 4350, "manual", "-9900"),
+])
+def test_gap_and_subcent_execution_follow_browser_stop_order(simulated_receipt, opening, low, price, reason, pnl):
+    review, digest = simulated_receipt
+    review["observations"][1].update(open=opening, low=low)
+    review["simulation"]["fills"][1].update(price_cents=price, reason=reason)
+    review["simulation"]["pnl_cents"] = pnl
+    assert verify_review(_encode(review), expected_decision_sha256=digest)["simulation"]["pnl_cents"] == pnl
+
+
+@pytest.mark.parametrize("field", ["execution_id", "shares", "price", "pnl", "date"])
+def test_rejects_unreproducible_trade_evidence(simulated_receipt, field):
+    review, digest = simulated_receipt
+    simulation = review["simulation"]
+    if field == "execution_id":
+        simulation["fills"][0]["execution_id"] = "other"
+    elif field == "shares":
+        simulation["fills"][0]["shares"] = 44
+    elif field == "price":
+        simulation["fills"][1]["price_cents"] = 4654
+    elif field == "date":
+        simulation["exit_requested_on"] = "2025-03-14"
+    else:
+        simulation["pnl_cents"] = "3800"
+    with pytest.raises(ValueError):
+        verify_review(_encode(review), expected_decision_sha256=digest)
+
+
+def test_simulation_uses_original_snapshot_open_and_low(simulated_receipt):
+    review, _ = simulated_receipt
+    snapshot = {
+        "symbol": "DEMO-A", "source": "raw", "snapshotId": "fixture",
+        "currency": "USD", "adjustment": "raw", "decisionDate": "2025-03-12", "stop": 43.5,
+        "bars": [
+            {"time": "2025-03-12", "open": 44, "low": 43, "close": 45.8},
+            *({"time": row["date"], "open": row["open"], "low": row["low"], "close": row["close_cents"] / 100}
+              for row in review["observations"]),
+        ],
+    }
+    raw = _encode(snapshot)
+    decision = json.loads(review["decision_json"])
+    decision["source"] = {
+        "kind": "local_snapshot", "label": "raw", "snapshot_id": "fixture",
+        "adjustment": "raw", "snapshot_sha256": sha256(raw).hexdigest(),
+    }
+    review["decision_json"] = _encode(decision).decode()
+    digest = sha256(_encode(decision)).hexdigest()
+    assert verify_review(_encode(review), expected_decision_sha256=digest, snapshot=raw)["snapshot_checked"]
+    review["observations"][0]["low"] = 45
+    with pytest.raises(ValueError, match="snapshot sessions"):
+        verify_review(_encode(review), expected_decision_sha256=digest, snapshot=raw)
