@@ -6,6 +6,7 @@ import type { TradeMarker } from "@/lib/api";
 import {
   advanceReplay, compareReplayExits, decide, finishReplay, newReplay,
   prepareReplayThesis, queueReplayExit, REPLAY_CASES, REPLAY_RISK, replayAccount, reviewReplayThesis,
+  replayDecisionEvidence, replayReviewEvidence,
   type ReplayCase, type ReplayThesisDraft, type ReplayThesisError,
 } from "@/lib/trade-replay";
 import { useReplayCopy } from "@/lib/trade-replay-copy";
@@ -101,12 +102,12 @@ export function TradeReplay() {
           </div>
         )}
       </div>
-      <Replay key={activeImport ? `local-${activeImport.revision}` : sample.id} sample={sample} imported={!!activeImport} />
+      <Replay key={activeImport ? `local-${activeImport.revision}` : sample.id} sample={sample} imported={activeImport?.sample} />
     </div>
   );
 }
 
-function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean }) {
+function Replay({ sample, imported }: { sample: ReplayCase; imported?: ImportedReplayCase }) {
   const copy = useReplayCopy();
   const [state, setState] = useState(() => newReplay(sample));
   const maxSessions = sample.bars.length - 1 - sample.decisionIndex;
@@ -159,6 +160,19 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean })
     setState(newReplay(sample));
     setDraft(initialDraft);
     setThesisError(undefined);
+  }
+
+  function downloadEvidence(kind: "decision" | "review") {
+    const evidence = kind === "decision"
+      ? replayDecisionEvidence(state, sample, imported)
+      : replayReviewEvidence(state, sample, imported);
+    if (!evidence) return;
+    const url = URL.createObjectURL(new Blob([evidence], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `replay-thesis-${kind}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (
@@ -309,6 +323,15 @@ function Replay({ sample, imported }: { sample: ReplayCase; imported: boolean })
               </>
             ) : <p className="text-muted-foreground">{copy.thesisPending(thesis.sessions)}</p>}
           </div>
+          {state.index === sample.decisionIndex && (
+            <div className="mt-3 space-y-2">
+              <p className="text-xs text-muted-foreground">{copy.evidenceHelp}</p>
+              <button type="button" className={control} onClick={() => downloadEvidence("decision")}>{copy.downloadDecision}</button>
+            </div>
+          )}
+          {review && (
+            <button type="button" className={`${control} mt-3`} onClick={() => downloadEvidence("review")}>{copy.downloadReview}</button>
+          )}
         </section>
       )}
 

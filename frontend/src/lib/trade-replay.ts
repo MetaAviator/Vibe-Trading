@@ -151,6 +151,57 @@ export function reviewReplayThesis(state: ReplayState, sample: ReplayCase) {
   };
 }
 
+type ReplayProvenance = {
+  source: string;
+  snapshotId: string;
+  adjustment: string;
+};
+
+function decisionEvidenceJson(state: ReplayState, sample: ReplayCase, provenance?: ReplayProvenance) {
+  const thesis = state.thesis;
+  if (!state.decision || !thesis) return null;
+  return JSON.stringify({
+    schema_version: 1,
+    kind: "replay_thesis_decision",
+    case_id: sample.id,
+    currency: "USD",
+    source: {
+      kind: provenance ? "local_snapshot" : "synthetic",
+      label: provenance?.source ?? "Built-in synthetic OHLCV",
+      snapshot_id: provenance?.snapshotId ?? null,
+      adjustment: provenance?.adjustment ?? null,
+    },
+    cutoff: thesis.cutoff,
+    reference_close_cents: thesis.closeCents,
+    decision: state.decision,
+    reason: thesis.reason,
+    direction: thesis.direction,
+    sessions: thesis.sessions,
+    invalidation_cents: thesis.invalidationCents,
+  }, null, 2) + "\n";
+}
+
+export function replayDecisionEvidence(state: ReplayState, sample: ReplayCase, provenance?: ReplayProvenance) {
+  return state.index === sample.decisionIndex ? decisionEvidenceJson(state, sample, provenance) : null;
+}
+
+export function replayReviewEvidence(state: ReplayState, sample: ReplayCase, provenance?: ReplayProvenance) {
+  const result = reviewReplayThesis(state, sample);
+  if (!result || !state.thesis) return null;
+  const decision = decisionEvidenceJson(state, sample, provenance);
+  if (!decision) return null;
+  const observations = sample.bars
+    .slice(sample.decisionIndex + 1, sample.decisionIndex + state.thesis.sessions + 1)
+    .map((bar) => ({ date: bar.time, close_cents: cents(bar.close) }));
+  return JSON.stringify({
+    schema_version: 1,
+    kind: "replay_thesis_review",
+    decision_json: decision,
+    observations,
+    result: { date: result.date, direction_matched: result.directionMatched, invalidated_on: result.invalidatedOn },
+  }, null, 2) + "\n";
+}
+
 function stopFill(bar: PriceBar, stop: number): number | null {
   if (bar.open <= stop) return bar.open;
   return bar.low <= stop ? stop : null;
