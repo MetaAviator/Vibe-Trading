@@ -131,3 +131,54 @@ test("filters saved views by asset and direction without combining synthetic and
   expect(history.getByText("No judgments match these filters.")).toBeInTheDocument();
   expect(screen.getByLabelText("Practice case")).toHaveValue("DEMO-A");
 });
+
+test("opens a research summary only for the selected imported asset without changing saved evidence", async () => {
+  const sample = { ...REPLAY_CASES[0], id: "AAA" };
+  const thesis = prepareReplayThesis({ reason: "Original judgment", direction: "up", sessions: "1", invalidationPrice: "45" }, sample);
+  if (!thesis || typeof thesis === "string") throw new Error("invalid fixture");
+  const state = decide(newReplay(sample), "pass", thesis);
+  const decisionFile = replayDecisionEvidence(state, sample, { source: "A local snapshot", snapshotId: "snapshot-a", adjustment: "raw" })!;
+  expect(saveReplayHistory({ id: "aaa", savedAt: "2026-12-02T12:00:00Z", decisionFile, reviewFile: null })).toBe(true);
+  const view = render(<TradeReplay />, { wrapper: MemoryRouter });
+  const chooseAsset = () => {
+    const summary = screen.getByText("Judgment history", { exact: true });
+    fireEvent.click(summary);
+    const history = within(summary.closest("details")!);
+    fireEvent.change(history.getByLabelText("Asset"), {
+      target: { value: (history.getByRole("option", { name: "AAA · Local snapshot" }) as HTMLOptionElement).value },
+    });
+    return history;
+  };
+  const history = chooseAsset();
+  const base = {
+    package_id: "a".repeat(64), archive_sha256: "b".repeat(64), snapshot_sha256: "c".repeat(64),
+    price_field: "closeunadj", price_basis: "unadjusted", rows: 4,
+  };
+  const coverage = { first_date: "2026-01-02", last_date: "2026-01-05", rows: 2 };
+  const open = (summary: object) => {
+    const text = JSON.stringify(summary);
+    const file = Object.assign(new File([text], "research.json"), { text: async () => text });
+    fireEvent.change(history.getByLabelText("Open research verification summary"), { target: { files: [file] } });
+  };
+  open({ ...base, observed_coverage: { BBB: coverage } });
+  expect(await history.findByRole("alert")).toHaveTextContent("no coverage for this ticker");
+  open({ ...base, price_basis: "split_adjusted", observed_coverage: { AAA: coverage } });
+  expect(await history.findByRole("alert")).toHaveTextContent("valid research verification summary");
+  open({ ...base, observed_coverage: { AAA: { ...coverage, last_date: "2026-02-30" } } });
+  expect(await history.findByRole("alert")).toHaveTextContent("valid research verification summary");
+  open({ ...base, observed_coverage: { AAA: coverage, BBB: coverage } });
+  expect(await history.findByText("2026-01-02 – 2026-01-05 · 2")).toBeInTheDocument();
+  expect(history.getByText("closeunadj · unadjusted")).toBeInTheDocument();
+  expect(history.getByText("Not recorded in the summary")).toBeInTheDocument();
+  expect(history.getByText(base.package_id)).toBeInTheDocument();
+  expect(history.getByText(base.archive_sha256)).toBeInTheDocument();
+  expect(history.getByText(base.snapshot_sha256)).toBeInTheDocument();
+  expect(history.getByText("Original judgment")).toBeInTheDocument();
+  fireEvent.change(history.getByLabelText("Asset"), { target: { value: "" } });
+  expect(history.queryByText(base.package_id)).not.toBeInTheDocument();
+  expect(loadReplayHistory()![0].decisionFile).toBe(decisionFile);
+  expect(screen.getByLabelText("Practice case")).toHaveValue("DEMO-A");
+  view.unmount();
+  render(<TradeReplay />, { wrapper: MemoryRouter });
+  expect(chooseAsset().queryByText(base.package_id)).not.toBeInTheDocument();
+});
