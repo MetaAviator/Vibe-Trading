@@ -4,8 +4,8 @@ import { Link } from "react-router";
 import { CandlestickChart } from "@/components/charts/CandlestickChart";
 import type { TradeMarker } from "@/lib/api";
 import {
-  readReplayResearchIdentity, readReplayResearchReference,
-  type ResearchIdentityReceipt, type ResearchIdentityResult, type ResearchReferenceResult,
+  readReplayForm4Receipt, readReplayResearchIdentity, readReplayResearchReference,
+  type Form4ReferenceResult, type ResearchIdentityReceipt, type ResearchIdentityResult, type ResearchReferenceResult,
 } from "@/lib/replay-research-reference";
 import {
   advanceReplay, compareReplayExits, decide, finishReplay, newReplay,
@@ -584,6 +584,76 @@ function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: str
   );
 }
 
+function ReplayForm4Reference({ ticker }: { ticker: string }) {
+  const copy = useReplayCopy();
+  const revision = useRef(0);
+  const [receipt, setReceipt] = useState<Extract<Form4ReferenceResult, { status: "ready" }>["receipt"]>();
+  const [error, setError] = useState<Exclude<Form4ReferenceResult["status"], "ready">>();
+
+  async function openReceipt(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    event.currentTarget.value = "";
+    const request = ++revision.current;
+    setError(undefined);
+    const result = await readReplayForm4Receipt(file, ticker);
+    if (request !== revision.current) return;
+    if (result.status === "ready") setReceipt(result.receipt);
+    else setError(result.status);
+  }
+
+  return (
+    <section className="mt-3 rounded-lg border p-3" aria-labelledby="replay-form4-title">
+      <h3 id="replay-form4-title" className="text-sm font-medium">{copy.form4.title} · {ticker}</h3>
+      <p id="replay-form4-help" className="mt-1 text-xs text-muted-foreground">{copy.form4.help}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="min-w-0 text-xs font-medium">
+          {copy.form4.file}
+          <input type="file" accept=".json,application/json" aria-describedby="replay-form4-help" onChange={openReceipt}
+            className="mt-1 block max-w-full text-xs file:me-2 file:rounded-md file:border file:bg-background file:px-2 file:py-1" />
+        </label>
+        {receipt && (
+          <button type="button" className={control} onClick={() => {
+            revision.current++;
+            setReceipt(undefined);
+            setError(undefined);
+          }}>{copy.form4.clear}</button>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-destructive">{copy.form4.error[error]}</p>}
+      {receipt && (
+        <>
+          {receipt.retrievedByCutoff !== null && (
+            <p role="status" className="mt-2 text-xs text-muted-foreground">
+              {receipt.retrievedByCutoff ? copy.form4.retrievedBy : copy.form4.retrievedAfter}
+            </p>
+          )}
+          <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+            {[
+              [copy.form4.accession, `Form ${receipt.form} · ${receipt.accession}`],
+              [copy.form4.cik, receipt.cik],
+              [copy.form4.period, receipt.period ?? copy.researchReferenceNotRecorded],
+              [copy.form4.filingDate, receipt.filingDate],
+              [copy.form4.accepted, receipt.acceptedAt ?? copy.researchReferenceNotRecorded],
+              [copy.form4.publicAt, copy.researchReferenceNotRecorded],
+              [copy.form4.retrieved, receipt.retrievedAt],
+              ...(receipt.cutoff ? [[copy.form4.cutoff, receipt.cutoff]] : []),
+              [copy.form4.sha256, receipt.sourceSha256],
+            ].map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-muted-foreground">{label}</dt><dd className="break-words font-mono">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <a className="mt-2 inline-flex text-xs underline underline-offset-2" href={receipt.sourceUrl} target="_blank" rel="noreferrer">
+            {copy.form4.source}
+          </a>
+        </>
+      )}
+    </section>
+  );
+}
+
 function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadReplayHistory>; onChange: () => void }) {
   const copy = useReplayCopy();
   const [removeError, setRemoveError] = useState(false);
@@ -643,6 +713,7 @@ function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadR
         </div>
       )}
       <ReplayResearchReference asset={selected?.sourceKind === "local_snapshot" ? selected : undefined} />
+      {selected?.sourceKind === "local_snapshot" && <ReplayForm4Reference key={selected.key} ticker={selected.caseId} />}
       {!history ? <p className="mt-2 text-sm">{copy.historyUnavailable}</p>
         : history.length === 0 ? <p className="mt-2 text-sm">{copy.historyEmpty}</p>
         : visible.length === 0 ? <p className="mt-2 text-sm">{copy.historyNoMatches}</p>

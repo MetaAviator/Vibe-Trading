@@ -226,3 +226,51 @@ test("opens a research summary only for the selected imported asset without chan
   render(<TradeReplay />, { wrapper: MemoryRouter });
   expect(chooseAsset().queryByText(base.package_id)).not.toBeInTheDocument();
 });
+
+test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without changing the judgment", async () => {
+  const sample = { ...REPLAY_CASES[0], id: "AAA" };
+  const thesis = prepareReplayThesis({ reason: "Prior judgment", direction: "up", sessions: "1", invalidationPrice: "45" }, sample);
+  if (!thesis || typeof thesis === "string") throw new Error("invalid fixture");
+  const state = decide(newReplay(sample), "pass", thesis);
+  const decisionFile = replayDecisionEvidence(state, sample, { source: "Local bars", snapshotId: "fixture-a", adjustment: "raw" })!;
+  expect(saveReplayHistory({ id: "aaa", savedAt: "2026-12-02T12:00:00Z", decisionFile, reviewFile: null })).toBe(true);
+  render(<TradeReplay />, { wrapper: MemoryRouter });
+  const historySummary = screen.getByText("Judgment history", { exact: true });
+  fireEvent.click(historySummary);
+  const history = within(historySummary.closest("details")!);
+  const asset = history.getByLabelText("Asset");
+  const selected = (history.getByRole("option", { name: "AAA · Local snapshot" }) as HTMLOptionElement).value;
+  fireEvent.change(asset, { target: { value: selected } });
+  const panel = within(history.getByRole("region", { name: "SEC Form 4 reference · AAA" }));
+  const openReceipt = (value: object) => {
+    const text = JSON.stringify(value);
+    const file = Object.assign(new File([text], "form4.json"), { text: async () => text });
+    fireEvent.change(panel.getByLabelText("Open Form 4 timeline receipt"), { target: { files: [file] } });
+  };
+  const receipt = {
+    schema_version: 1, kind: "sec_form4_filing_index", indexed_cik: "0000000420",
+    accession_number: "0000000123-26-000001", form: "4", period_of_report: "2026-01-02",
+    filing_date: "2026-01-06", edgar_accepted_at: "2026-01-06T22:30:00Z", first_public_at: null,
+    retrieved_at: "2026-01-07T00:45:00.000002Z", retrieval_evidence: "caller_recorded",
+    as_of: "2026-01-07T08:45:00.000001+08:00", retrieved_by_cutoff: false,
+    source: { url: "https://data.sec.gov/submissions/CIK0000000420.json", sha256: "a".repeat(64) },
+  };
+  openReceipt(receipt);
+  expect(await panel.findByRole("alert")).toHaveTextContent("no SEC index ticker codes");
+  openReceipt({ ...receipt, indexed_tickers: ["AAA"] });
+  expect(await panel.findByText("Form 4 · 0000000123-26-000001")).toBeInTheDocument();
+  expect(panel.getByText("Retrieval was recorded after the receipt cutoff.")).toBeInTheDocument();
+  expect(panel.getByText("2026-01-06T22:30:00Z")).toBeInTheDocument();
+  expect(panel.getByText("Not recorded")).toBeInTheDocument();
+  expect(panel.getByRole("link", { name: "SEC index" })).toHaveAttribute("href", receipt.source.url);
+  openReceipt({ ...receipt, indexed_tickers: ["BBB"] });
+  expect(await panel.findByRole("alert")).toHaveTextContent("does not include the selected ticker");
+  expect(panel.getByText("Form 4 · 0000000123-26-000001")).toBeInTheDocument();
+  openReceipt({ ...receipt, indexed_tickers: ["AAA"], retrieved_by_cutoff: true });
+  expect(await panel.findByRole("alert")).toHaveTextContent("valid Form 4 timeline receipt");
+  fireEvent.change(asset, { target: { value: "" } });
+  expect(history.queryByText("Form 4 · 0000000123-26-000001")).not.toBeInTheDocument();
+  fireEvent.change(asset, { target: { value: selected } });
+  expect(history.queryByText("Form 4 · 0000000123-26-000001")).not.toBeInTheDocument();
+  expect(loadReplayHistory()![0].decisionFile).toBe(decisionFile);
+});

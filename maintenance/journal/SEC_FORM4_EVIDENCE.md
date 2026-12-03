@@ -22,3 +22,9 @@ python3.12 -S -m maintenance.journal.sec_form4_evidence \
 示例的截止时间早于记录的取得时间，因此 `retrieved_by_cutoff` 为 `false`。这个字段只比较记录的取得时间与查询截止点。SEC 受理与网页公开存在未确定的延迟。 [SEC 时间说明](https://www.sec.gov/about/webmaster-frequently-asked-questions)
 
 命令只处理 `filings.recent`。每次复核一个 accession number，修订申报保留自己的编号。CIK 指索引归属主体，发行人与申报人仍以原申报正文为准。若有采集时单独登记的 SHA256，传入 `--expected-sha256` 检查原件。校验失败返回退出码 2。原始文件和私有研究收据保留本机。公开样例全部为合成数据。
+
+## 在标的历史打开收据
+
+用上述命令输出 JSON。在「交易回放 → 判断历史」选择同代码的本地快照标的，从「SEC Form 4 披露参考」打开收据。收据最大 1 MiB，切换标的或离开页面后需重新打开。浏览器核对索引代码和时间字段，显示索引 CIK、申报编号、文件 SHA256、来源链接及取得记录。
+
+页面需要原始索引中的 `tickers` 由 CLI 写入 `indexed_tickers`。无代码的旧收据仍可在命令行阅读。代码匹配依据是采集到的 SEC 索引，历史证券身份和逐笔日期须另行查证。页面里的截止时间来自收据自己的 `--as-of` 参数。
