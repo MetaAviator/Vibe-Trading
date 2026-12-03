@@ -449,6 +449,10 @@ function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: str
   if (!asset) return null;
   const { key, caseId } = asset;
   const reference = loaded?.key === key ? loaded.result.reference : undefined;
+  const provenance = reference?.provenance;
+  const extractionTime = provenance?.extractedAt
+    ? provenance.extractedAt + (provenance.extractionTimezone === "unknown" ? ` · ${copy.researchReferenceTimezoneUnknown}` : "")
+    : copy.researchReferenceNotRecorded;
 
   async function openSummary(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -488,7 +492,13 @@ function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: str
             {[
               [copy.researchReferenceCoverage, `${reference.firstDate} – ${reference.lastDate} · ${reference.rows}`],
               [copy.researchReferenceBasis, `${reference.priceField} · ${copy.researchPriceBasis[reference.priceField]}`],
-              [copy.researchReferenceAvailability, copy.researchReferenceUnknown],
+              [copy.researchReferenceAvailability, provenance ? copy.researchReferenceUnverified : copy.researchReferenceUnknown],
+              ...(provenance ? [
+                [copy.researchReferenceSchema, `${provenance.source} · ${provenance.table}`],
+                [copy.researchReferenceIdentity, copy.researchReferenceTickerOnly],
+                [copy.researchReferenceExtraction, extractionTime],
+                [copy.researchReferenceManifest, provenance.manifestSha256 ?? copy.researchReferenceNotRecorded],
+              ] : []),
               [copy.researchReferencePackage, reference.packageId],
               [copy.researchReferenceArchive, reference.archiveSha256],
               [copy.researchReferenceSource, reference.snapshotSha256],

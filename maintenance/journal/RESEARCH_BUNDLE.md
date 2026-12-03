@@ -17,6 +17,8 @@ python -m maintenance.journal.research_bundle verify \
 
 build返回package_id、archive_sha256、所选字段/口径、行数和观测覆盖。记录package_id后，可用 `verify <bundle.zip> --expected-id <已记录的64位package_id>` 锁定包内容；内容修改后即使重算内部清单，也会与已记录ID不符。
 
+使用 `verify <bundle.zip> --include-provenance` 可在原摘要中加上 ZIP 中的来源表、源清单 SHA256、快照提取时间及其时区状态。原摘要的默认输出保留。可在本机用原清单核对哈希和 `stocks.pulled_at`。提取时间只记录该快照何时取得。历史某一时点可用性仍未验证，标的身份仅基于代码。
+
 输出必须是新文件。已有文件或符号链接不会替换；校验失败退出码为2，不生成结果。成功发布使用完整临时ZIP的不覆盖链接，避免并发写入替换结果。
 
 ## 本地任务配置

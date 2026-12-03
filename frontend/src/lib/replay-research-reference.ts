@@ -7,6 +7,14 @@ const priceBases = {
 
 type PriceField = keyof typeof priceBases;
 
+type ResearchProvenance = {
+  source: string;
+  table: string;
+  manifestSha256: string | null;
+  extractedAt: string | null;
+  extractionTimezone: "unknown" | "recorded_in_timestamp";
+};
+
 type ResearchReference = {
   packageId: string;
   archiveSha256: string;
@@ -15,6 +23,7 @@ type ResearchReference = {
   firstDate: string;
   lastDate: string;
   rows: number;
+  provenance?: ResearchProvenance;
 };
 
 export type ResearchReferenceResult =
@@ -43,6 +52,24 @@ function isRowCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
+function readProvenance(value: unknown): ResearchProvenance | null {
+  if (!isObject(value)) return null;
+  const {
+    source, table, manifest_sha256: manifestSha256, extracted_at: extractedAt,
+    extracted_at_timezone: extractionTimezone, extracted_at_evidence: extractionEvidence,
+    point_in_time_verified: pointInTimeVerified, security_identity_basis: identityBasis,
+  } = value;
+  if (source !== "Sharadar" || table !== "stocks/SEP"
+    || (manifestSha256 !== null && !isDigest(manifestSha256))
+    || (extractionTimezone !== "unknown" && extractionTimezone !== "recorded_in_timestamp")
+    || pointInTimeVerified !== false || identityBasis !== "ticker_only") return null;
+  if (extractedAt === null) {
+    if (extractionTimezone !== "unknown" || extractionEvidence !== "unknown") return null;
+  } else if (typeof extractedAt !== "string" || !extractedAt.trim() || extractedAt.length > 80
+    || manifestSha256 === null || extractionEvidence !== "local_manifest_record") return null;
+  return { source, table, manifestSha256, extractedAt, extractionTimezone };
+}
+
 export async function readReplayResearchReference(file: File, ticker: string): Promise<ResearchReferenceResult> {
   if (file.size > FILE_LIMIT) return { status: "tooLarge" };
   let text: string;
@@ -61,7 +88,7 @@ export async function readReplayResearchReference(file: File, ticker: string): P
   if (!isObject(summary)) return { status: "invalid" };
   const {
     package_id: packageId, archive_sha256: archiveSha256, snapshot_sha256: snapshotSha256,
-    price_field: priceField, price_basis: priceBasis, rows: totalRows, observed_coverage: coverage,
+    price_field: priceField, price_basis: priceBasis, rows: totalRows, observed_coverage: coverage, provenance: rawProvenance,
   } = summary;
   if (!isDigest(packageId) || !isDigest(archiveSha256) || !isDigest(snapshotSha256)
     || !isPriceField(priceField) || priceBases[priceField] !== priceBasis
@@ -75,5 +102,10 @@ export async function readReplayResearchReference(file: File, ticker: string): P
   if (!isDate(firstDate) || !isDate(lastDate) || firstDate > lastDate || !isRowCount(rows) || rows > totalRows) {
     return { status: "invalid" };
   }
-  return { status: "ready", reference: { packageId, archiveSha256, snapshotSha256, priceField, firstDate, lastDate, rows } };
+  const provenance = rawProvenance === undefined ? undefined : readProvenance(rawProvenance);
+  if (provenance === null) return { status: "invalid" };
+  return {
+    status: "ready",
+    reference: { packageId, archiveSha256, snapshotSha256, priceField, firstDate, lastDate, rows, provenance },
+  };
 }

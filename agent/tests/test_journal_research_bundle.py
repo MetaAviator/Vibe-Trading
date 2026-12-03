@@ -155,7 +155,8 @@ def test_source_is_read_once_and_verification_needs_no_source(tmp_path, monkeypa
     assert checker.verify_bundle(output) == expected
 
 
-def test_manifest_time_and_exact_manifest_identity_are_retained(tmp_path):
+@pytest.mark.parametrize("offset", ["", "+08:00"])
+def test_manifest_time_and_exact_manifest_identity_are_retained(tmp_path, capsys, offset):
     task, source, config = setup_task(tmp_path)
     manifest = tmp_path / "pull_manifest.json"
     manifest.write_text(
@@ -166,7 +167,7 @@ def test_manifest_time_and_exact_manifest_identity_are_retained(tmp_path):
                     "bytes": source.stat().st_size,
                     "lines_minus_header": 4,
                     "cols": source.read_text().splitlines()[0].split(","),
-                    "pulled_at": "2026-01-07T10:20:30",
+                    "pulled_at": "2026-01-07T10:20:30" + offset,
                 }
             }
         )
@@ -174,7 +175,7 @@ def test_manifest_time_and_exact_manifest_identity_are_retained(tmp_path):
     config["manifest"] = manifest.name
     write_task(task, config)
     output = tmp_path / "bundle.zip"
-    bundle.build_bundle(task, output)
+    summary = bundle.build_bundle(task, output)
     data = contents(output)
     metadata, request = json.loads(data["metadata.json"]), json.loads(
         data["request.json"]
@@ -183,8 +184,50 @@ def test_manifest_time_and_exact_manifest_identity_are_retained(tmp_path):
         request["source_manifest_sha256"]
         == hashlib.sha256(manifest.read_bytes()).hexdigest()
     )
-    assert metadata["extracted_at"] == "2026-01-07T10:20:30"
-    assert metadata["extracted_at_timezone"] == "unknown"
+    assert metadata["extracted_at"] == "2026-01-07T10:20:30" + offset
+    timezone = "recorded_in_timestamp" if offset else "unknown"
+    assert metadata["extracted_at_timezone"] == timezone
+    assert bundle.main(["verify", str(output)]) == 0
+    assert capsys.readouterr().out.encode() == canonical(summary)
+    assert bundle.main(["verify", str(output), "--include-provenance"]) == 0
+    extended = json.loads(capsys.readouterr().out)
+    assert extended.pop("provenance") == {
+        "source": "Sharadar",
+        "table": "stocks/SEP",
+        "manifest_sha256": request["source_manifest_sha256"],
+        "extracted_at": "2026-01-07T10:20:30" + offset,
+        "extracted_at_timezone": timezone,
+        "extracted_at_evidence": "local_manifest_record",
+        "point_in_time_verified": False,
+        "security_identity_basis": "ticker_only",
+    }
+    assert extended == summary
+
+
+def test_provenance_does_not_invent_an_extraction_for_a_missing_manifest(tmp_path, capsys):
+    _, _, _, output, _ = make_package(tmp_path)
+    assert bundle.main(["verify", str(output), "--include-provenance"]) == 0
+    provenance = json.loads(capsys.readouterr().out)["provenance"]
+    assert provenance["extracted_at"] is None
+    assert provenance["extracted_at_timezone"] == provenance["extracted_at_evidence"] == "unknown"
+    assert provenance["manifest_sha256"] is None
+    assert provenance["point_in_time_verified"] is False
+
+
+def test_provenance_rejects_a_bundle_changed_after_verification(tmp_path, monkeypatch, capsys):
+    _, _, _, output, _ = make_package(tmp_path)
+    verify = bundle.verify_bundle
+
+    def verify_then_replace(path, **kwargs):
+        result = verify(path, **kwargs)
+        path.write_bytes(b"different archive")
+        return result
+
+    monkeypatch.setattr(bundle, "verify_bundle", verify_then_replace)
+    assert bundle.main(["verify", str(output), "--include-provenance"]) == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "research ZIP changed after verification" in captured.err
 
 
 @pytest.mark.parametrize(

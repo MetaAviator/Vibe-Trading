@@ -47,11 +47,11 @@ python3.12 -S replay_thesis_evidence.py verify replay-thesis-review.json \
 先在本机校验[研究包 ZIP](RESEARCH_BUNDLE.md)。在仓库根目录把校验结果保存为摘要，保留原 ZIP。做独立交叉核验时可附上预先记录的 `--expected-id`。
 
 ```sh
-python -m maintenance.journal.research_bundle verify private-journal/research.zip \
+python -m maintenance.journal.research_bundle verify private-journal/research.zip --include-provenance \
   > private-journal/research-summary.json
 ```
 
-用同一代码的 OHLCV 快照回放并保存一条判断。在「判断历史」选择对应的本地快照标的，打开摘要 JSON。页面展示包 ID、ZIP 和源快照摘要、价格字段、复权口径与实际观测覆盖。可用时间在校验摘要里未记录，页面将它标为未知。代码相同只用于查找对应行，证券身份和 ZIP 内容仍由本机工具核验。
+用同一代码的 OHLCV 快照回放并保存一条判断。在「判断历史」选择对应的本地快照标的，打开摘要 JSON。页面展示包 ID、ZIP 和源快照摘要、价格字段、复权口径与实际观测覆盖。带来源的摘要还展示源清单哈希、登记的快照提取时间、时区和身份核验状态。作出判断时证据是否可用仍标为未验证。原有校验摘要也能打开，来源字段保留为未记录。代码相同只用于查找对应行，永久标的身份需要独立证据。
 
 一次查看一份研究摘要，最大 1 MiB。浏览器只读取用户主动选取的文件，关闭或刷新后需重新打开。研究摘要与原始判断、复核证据和回放行情分别保存。合成案例没有这个入口。
 
