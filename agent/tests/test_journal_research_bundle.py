@@ -204,13 +204,30 @@ def test_manifest_time_and_exact_manifest_identity_are_retained(tmp_path, capsys
     assert extended == summary
 
 
-def test_provenance_does_not_invent_an_extraction_for_a_missing_manifest(tmp_path):
+def test_provenance_does_not_invent_an_extraction_for_a_missing_manifest(tmp_path, capsys):
     _, _, _, output, _ = make_package(tmp_path)
-    provenance = checker.verify_bundle(output, include_provenance=True)["provenance"]
+    assert bundle.main(["verify", str(output), "--include-provenance"]) == 0
+    provenance = json.loads(capsys.readouterr().out)["provenance"]
     assert provenance["extracted_at"] is None
     assert provenance["extracted_at_timezone"] == provenance["extracted_at_evidence"] == "unknown"
     assert provenance["manifest_sha256"] is None
     assert provenance["point_in_time_verified"] is False
+
+
+def test_provenance_rejects_a_bundle_changed_after_verification(tmp_path, monkeypatch, capsys):
+    _, _, _, output, _ = make_package(tmp_path)
+    verify = bundle.verify_bundle
+
+    def verify_then_replace(path, **kwargs):
+        result = verify(path, **kwargs)
+        path.write_bytes(b"different archive")
+        return result
+
+    monkeypatch.setattr(bundle, "verify_bundle", verify_then_replace)
+    assert bundle.main(["verify", str(output), "--include-provenance"]) == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "research ZIP changed after verification" in captured.err
 
 
 @pytest.mark.parametrize(

@@ -178,6 +178,20 @@ def build_bundle(task_path: str | Path, output_path: str | Path) -> dict[str, An
             temporary.unlink(missing_ok=True)
 
 
+def _read_verified_provenance(bundle: Path, archive_sha256: str) -> dict[str, Any]:
+    with bundle.open("rb") as stream:
+        data = stream.read(MAX_BUNDLE_BYTES + 1)
+    if len(data) > MAX_BUNDLE_BYTES or _digest(data) != archive_sha256:
+        raise ValueError("research ZIP changed after verification")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        metadata = _parse_json(archive.read("metadata.json"))
+    return {
+        key: metadata[key]
+        for key in ("source", "table", "manifest_sha256", "extracted_at",
+                    "extracted_at_timezone", "extracted_at_evidence")
+    } | {"point_in_time_verified": False, "security_identity_basis": "ticker_only"}
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the build/verify CLI from the repository root.
 
@@ -209,11 +223,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "build":
             summary = build_bundle(args.task, args.output)
         else:
-            summary = verify_bundle(
-                args.bundle,
-                expected_package_id=args.expected_id,
-                include_provenance=args.include_provenance,
-            )
+            summary = verify_bundle(args.bundle, expected_package_id=args.expected_id)
+            if args.include_provenance:
+                summary["provenance"] = _read_verified_provenance(
+                    args.bundle, summary["archive_sha256"]
+                )
     except (OSError, ValueError, UnicodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
