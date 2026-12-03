@@ -3,7 +3,10 @@ import { ArrowRight, ChartCandlestick, ChevronRight, LockKeyhole, RotateCcw } fr
 import { Link } from "react-router";
 import { CandlestickChart } from "@/components/charts/CandlestickChart";
 import type { TradeMarker } from "@/lib/api";
-import { readReplayResearchReference, type ResearchReferenceResult } from "@/lib/replay-research-reference";
+import {
+  readReplayResearchIdentity, readReplayResearchReference,
+  type ResearchIdentityReceipt, type ResearchIdentityResult, type ResearchReferenceResult,
+} from "@/lib/replay-research-reference";
 import {
   advanceReplay, compareReplayExits, decide, finishReplay, newReplay,
   prepareReplayThesis, queueReplayExit, REPLAY_CASES, REPLAY_RISK, replayAccount, reviewReplayThesis,
@@ -444,11 +447,21 @@ function Replay({ sample, imported, onHistoryChange }: {
 function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: string } }) {
   const copy = useReplayCopy();
   const revision = useRef(0);
-  const [loaded, setLoaded] = useState<{ key: string; result: Extract<ResearchReferenceResult, { status: "ready" }> }>();
+  const identityRevision = useRef(0);
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    reference: Extract<ResearchReferenceResult, { status: "ready" }>["reference"];
+    identity?: ResearchIdentityReceipt;
+  }>();
   const [error, setError] = useState<{ key: string; status: Exclude<ResearchReferenceResult["status"], "ready"> }>();
+  const [identityError, setIdentityError] = useState<{
+    key: string; status: Exclude<ResearchIdentityResult["status"], "ready">;
+  }>();
   if (!asset) return null;
   const { key, caseId } = asset;
-  const reference = loaded?.key === key ? loaded.result.reference : undefined;
+  const reference = loaded?.key === key ? loaded.reference : undefined;
+  const identity = loaded?.key === key ? loaded.identity : undefined;
+  const match = identity?.match;
   const provenance = reference?.provenance;
   const extractionTime = provenance?.extractedAt
     ? provenance.extractedAt + (provenance.extractionTimezone === "unknown" ? ` · ${copy.researchReferenceTimezoneUnknown}` : "")
@@ -462,8 +475,24 @@ function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: str
     setError(undefined);
     const result = await readReplayResearchReference(file, caseId);
     if (requested !== revision.current) return;
-    if (result.status === "ready") setLoaded({ key, result });
-    else setError({ key, status: result.status });
+    if (result.status === "ready") {
+      identityRevision.current++;
+      setIdentityError(undefined);
+      setLoaded({ key, reference: result.reference });
+    } else setError({ key, status: result.status });
+  }
+
+  async function openIdentity(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    if (!file || !reference) return;
+    event.currentTarget.value = "";
+    const requested = ++identityRevision.current;
+    setIdentityError(undefined);
+    const result = await readReplayResearchIdentity(file, caseId, reference);
+    if (requested !== identityRevision.current) return;
+    if (result.status === "ready") {
+      setLoaded((current) => current?.reference === reference ? { ...current, identity: result.receipt } : current);
+    } else setIdentityError({ key, status: result.status });
   }
 
   return (
@@ -479,8 +508,10 @@ function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: str
         {reference && (
           <button type="button" className={control} onClick={() => {
             revision.current++;
+            identityRevision.current++;
             setLoaded(undefined);
             setError(undefined);
+            setIdentityError(undefined);
           }}>{copy.researchReferenceClear}</button>
         )}
       </div>
@@ -495,7 +526,7 @@ function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: str
               [copy.researchReferenceAvailability, provenance ? copy.researchReferenceUnverified : copy.researchReferenceUnknown],
               ...(provenance ? [
                 [copy.researchReferenceSchema, `${provenance.source} · ${provenance.table}`],
-                [copy.researchReferenceIdentity, copy.researchReferenceTickerOnly],
+                ...(match?.status === "matched" ? [] : [[copy.researchReferenceIdentity, copy.researchReferenceTickerOnly]]),
                 [copy.researchReferenceExtraction, extractionTime],
                 [copy.researchReferenceManifest, provenance.manifestSha256 ?? copy.researchReferenceNotRecorded],
               ] : []),
@@ -508,6 +539,45 @@ function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: str
               </div>
             ))}
           </dl>
+          {provenance?.manifestSha256 && (
+            <div className="mt-3 border-t pt-3">
+              <label className="block min-w-0 text-xs font-medium">
+                {copy.researchIdentityFile}
+                <input type="file" accept=".json,application/json" aria-describedby="replay-identity-help" onChange={openIdentity}
+                  className="mt-1 block max-w-full text-xs file:me-2 file:rounded-md file:border file:bg-background file:px-2 file:py-1" />
+              </label>
+              <p id="replay-identity-help" className="mt-1 text-xs text-muted-foreground">{copy.researchIdentityHelp}</p>
+              {identityError?.key === key && (
+                <p role="alert" className="mt-2 text-sm text-destructive">{copy.researchIdentityError[identityError.status]}</p>
+              )}
+              {identity && (
+                <>
+                  <p role="status" className="mt-2 text-xs text-muted-foreground">
+                    {identity.match.status === "ambiguous"
+                      ? copy.researchIdentityStatus.ambiguous(identity.match.candidates)
+                      : copy.researchIdentityStatus[identity.match.status]}
+                  </p>
+                  <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+                    {[
+                      [copy.researchIdentitySource, "Sharadar TICKERS stocks"],
+                      ...(match?.status === "matched" ? [
+                        [copy.researchIdentityId, match.permaticker],
+                        [copy.researchIdentityWindow, `${match.firstDate} – ${match.lastDate}`],
+                      ] : []),
+                      [copy.researchIdentitySnapshot, identity.snapshotSha256],
+                      [copy.researchIdentityExtraction, identity.extractedAt
+                        ? identity.extractedAt + (identity.extractionTimezone === "unknown" ? ` · ${copy.researchReferenceTimezoneUnknown}` : "")
+                        : copy.researchReferenceNotRecorded],
+                    ].map(([label, value]) => (
+                      <div key={label} className="min-w-0">
+                        <dt className="text-muted-foreground">{label}</dt><dd className="break-words font-mono">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </>
+              )}
+            </div>
+          )}
         </>
       )}
     </section>

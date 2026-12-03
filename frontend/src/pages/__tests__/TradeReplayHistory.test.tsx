@@ -155,10 +155,10 @@ test("opens a research summary only for the selected imported asset without chan
     price_field: "closeunadj", price_basis: "unadjusted", rows: 4,
   };
   const coverage = { first_date: "2026-01-02", last_date: "2026-01-05", rows: 2 };
-  const open = (summary: object) => {
+  const open = (summary: object, label = "Open research verification summary") => {
     const text = JSON.stringify(summary);
     const file = Object.assign(new File([text], "research.json"), { text: async () => text });
-    fireEvent.change(history.getByLabelText("Open research verification summary"), { target: { files: [file] } });
+    fireEvent.change(history.getByLabelText(label), { target: { files: [file] } });
   };
   open({ ...base, observed_coverage: { BBB: coverage } });
   expect(await history.findByRole("alert")).toHaveTextContent("no coverage for this ticker");
@@ -173,6 +173,8 @@ test("opens a research summary only for the selected imported asset without chan
   expect(history.getByText(base.package_id)).toBeInTheDocument();
   expect(history.getByText(base.archive_sha256)).toBeInTheDocument();
   expect(history.getByText(base.snapshot_sha256)).toBeInTheDocument();
+  const receiptLabel = "Open security identity receipt";
+  expect(history.queryByLabelText(receiptLabel)).not.toBeInTheDocument();
   const provenance = {
     source: "Sharadar", table: "stocks/SEP", manifest_sha256: "d".repeat(64),
     extracted_at: "2026-01-07T10:20:30", extracted_at_timezone: "unknown",
@@ -186,6 +188,35 @@ test("opens a research summary only for the selected imported asset without chan
   expect(history.getByText("Ticker only · permanent ID unverified")).toBeInTheDocument();
   expect(history.getByText("Unverified", { exact: true })).toBeInTheDocument();
   expect(history.getByText(provenance.manifest_sha256)).toBeInTheDocument();
+  const match = { status: "matched", permaticker: "fixture-id", first_price_date: "2026-01-01", last_price_date: "2026-01-06" };
+  const receipt = {
+    package_id: base.package_id, archive_sha256: base.archive_sha256, price_snapshot_sha256: base.snapshot_sha256,
+    source_manifest_sha256: provenance.manifest_sha256, price_extracted_at: provenance.extracted_at,
+    price_extracted_at_timezone: provenance.extracted_at_timezone, identity_source: "Sharadar TICKERS stocks",
+    ticker_snapshot_sha256: "e".repeat(64), ticker_extracted_at: "2026-01-08T08:00:00+00:00",
+    ticker_extracted_at_timezone: "recorded_in_timestamp", point_in_time_verified: false, matches: { AAA: match },
+  };
+  open({ ...receipt, source_manifest_sha256: "f".repeat(64) }, receiptLabel);
+  expect(await history.findByRole("alert")).toHaveTextContent("different research package or source manifest");
+  open({ ...receipt, matches: { BBB: match } }, receiptLabel);
+  expect(await history.findByRole("alert")).toHaveTextContent("does not include this ticker");
+  open({ ...receipt, matches: { AAA: { ...match, last_price_date: "2026-01-04" } } }, receiptLabel);
+  expect(await history.findByRole("alert")).toHaveTextContent("valid security identity receipt");
+  open(receipt, receiptLabel);
+  expect(await history.findByText("fixture-id")).toBeInTheDocument();
+  expect(history.getByText(receipt.ticker_snapshot_sha256)).toBeInTheDocument();
+  expect(history.getByText(receipt.ticker_extracted_at)).toBeInTheDocument();
+  expect(history.queryByText("Ticker only · permanent ID unverified")).not.toBeInTheDocument();
+  expect(history.getByText("Unverified", { exact: true })).toBeInTheDocument();
+  open({ ...receipt, package_id: "f".repeat(64) }, receiptLabel);
+  expect(await history.findByRole("alert")).toHaveTextContent("different research package or source manifest");
+  expect(history.getByText("fixture-id")).toBeInTheDocument();
+  open({ ...receipt, matches: { AAA: { status: "ambiguous", candidates: 2 } } }, receiptLabel);
+  expect(await history.findByText("2 possible identities overlap the observed window.")).toBeInTheDocument();
+  expect(history.queryByText("fixture-id")).not.toBeInTheDocument();
+  open({ ...base, package_id: "f".repeat(64), observed_coverage: { AAA: coverage }, provenance });
+  expect(await history.findByText("f".repeat(64))).toBeInTheDocument();
+  expect(history.queryByText(receipt.ticker_snapshot_sha256)).not.toBeInTheDocument();
   expect(history.getByText("Original judgment")).toBeInTheDocument();
   fireEvent.change(history.getByLabelText("Asset"), { target: { value: "" } });
   expect(history.queryByText(base.package_id)).not.toBeInTheDocument();
