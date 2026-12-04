@@ -1,0 +1,64 @@
+<SEC-DOCUMENT>0000000123-26-000001.txt : 20260106
+<SEC-HEADER>0000000123-26-000001.hdr.sgml : 20260106
+<ACCEPTANCE-DATETIME>20260106173000
+ACCESSION NUMBER: 0000000123-26-000001
+CONFORMED SUBMISSION TYPE: 4
+CONFORMED PERIOD OF REPORT: 20260102
+FILED AS OF DATE: 20260106
+</SEC-HEADER>
+<DOCUMENT>
+<TYPE>4
+<SEQUENCE>1
+<FILENAME>form4.xml
+<TEXT>
+<XML>
+<?xml version="1.0" encoding="UTF-8"?>
+<ownershipDocument>
+  <documentType>4</documentType>
+  <periodOfReport>2026-01-02</periodOfReport>
+  <issuer><issuerCik>0000000420</issuerCik><issuerTradingSymbol>AAA</issuerTradingSymbol></issuer>
+  <nonDerivativeTable>
+    <nonDerivativeTransaction>
+      <securityTitle><value>Synthetic common stock</value></securityTitle>
+      <transactionDate><value>2026-01-02</value></transactionDate>
+      <transactionCoding><transactionCode>S</transactionCode></transactionCoding>
+      <transactionAmounts>
+        <transactionShares><value>100.2500</value></transactionShares>
+        <transactionPricePerShare><value>12.3750</value><footnoteId id="F1"/></transactionPricePerShare>
+        <transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode>
+      </transactionAmounts>
+      <ownershipNature><directOrIndirectOwnership><value>D</value></directOrIndirectOwnership></ownershipNature>
+    </nonDerivativeTransaction>
+  </nonDerivativeTable>
+  <derivativeTable>
+    <derivativeTransaction>
+      <securityTitle><value>Synthetic restricted stock unit</value></securityTitle>
+      <transactionDate><value>2026-01-02</value></transactionDate>
+      <transactionCoding><transactionCode>A</transactionCode></transactionCoding>
+      <transactionAmounts>
+        <transactionShares><value>40</value></transactionShares>
+        <transactionPricePerShare><footnoteId id="F2"/></transactionPricePerShare>
+        <transactionAcquiredDisposedCode><value>A</value></transactionAcquiredDisposedCode>
+      </transactionAmounts>
+    </derivativeTransaction>
+    <derivativeTransaction>
+      <securityTitle><value>Synthetic restricted stock unit</value></securityTitle>
+      <transactionDate><value>2026-01-02</value></transactionDate>
+      <transactionCoding><transactionCode>A</transactionCode></transactionCoding>
+      <transactionAmounts>
+        <transactionShares><value>40</value></transactionShares>
+        <transactionPricePerShare><footnoteId id="F3"/></transactionPricePerShare>
+        <transactionAcquiredDisposedCode><value>A</value></transactionAcquiredDisposedCode>
+      </transactionAmounts>
+    </derivativeTransaction>
+  </derivativeTable>
+  <footnotes>
+    <footnote id="F1">Synthetic average price.</footnote>
+    <footnote id="F2">Synthetic award with condition A.</footnote>
+    <footnote id="F3">Synthetic award with condition B.</footnote>
+  </footnotes>
+</ownershipDocument>
+</XML>
+</TEXT>
+</DOCUMENT>
+</SEC-DOCUMENT>
