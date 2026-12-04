@@ -2,6 +2,8 @@
 
 从本机保存的 SEC 公司申报索引选择一条 Form 4 或 4/A。先从[官方 submissions API](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)保存原始 JSON、实际取得时间与 SHA256。复算时输入 CIK、申报编号和采集记录。命令仅访问本机文件。
 
+[从原始申报正文复核逐笔记录](SEC_FORM4_SUBMISSION.md)可查看表 I 与表 II 的交易字段。
+
 在仓库根目录用 Python 3.12 运行下面的合成例子：
 
 ```sh
