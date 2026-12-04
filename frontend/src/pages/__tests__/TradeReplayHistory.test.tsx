@@ -242,10 +242,10 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
   const selected = (history.getByRole("option", { name: "AAA · Local snapshot" }) as HTMLOptionElement).value;
   fireEvent.change(asset, { target: { value: selected } });
   const panel = within(history.getByRole("region", { name: "SEC Form 4 reference · AAA" }));
-  const openReceipt = (value: object) => {
+  const openReceipt = (value: object, label = "Open Form 4 timeline receipt") => {
     const text = JSON.stringify(value);
     const file = Object.assign(new File([text], "form4.json"), { text: async () => text });
-    fireEvent.change(panel.getByLabelText("Open Form 4 timeline receipt"), { target: { files: [file] } });
+    fireEvent.change(panel.getByLabelText(label), { target: { files: [file] } });
   };
   const receipt = {
     schema_version: 1, kind: "sec_form4_filing_index", indexed_cik: "0000000420",
@@ -263,6 +263,59 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
   expect(panel.getByText("2026-01-06T22:30:00Z")).toBeInTheDocument();
   expect(panel.getByText("Not recorded")).toBeInTheDocument();
   expect(panel.getByRole("link", { name: "SEC index" })).toHaveAttribute("href", receipt.source.url);
+  const derivative = {
+    table: "derivative", row: 1, transaction_date: "2026-01-02", transaction_code: "A",
+    security_title: "Synthetic restricted stock unit", shares: "40.000", price_per_share: null,
+    acquired_disposed: "A", ownership: null, footnote_ids: ["F2"],
+  };
+  const submission = {
+    schema_version: 1, kind: "sec_form4_complete_submission", issuer_cik: receipt.indexed_cik,
+    accession_number: receipt.accession_number, form: receipt.form, filing_date: receipt.filing_date,
+    period_of_report: receipt.period_of_report, reported_issuer_ticker: "OLD",
+    edgar_accepted_at_local: "2026-01-06T17:30:00", edgar_acceptance_offset: null, first_public_at: null,
+    retrieved_at: "2026-01-07T02:00:00Z", retrieval_evidence: "caller_recorded",
+    as_of: "2026-01-07T03:00:00Z", retrieved_by_cutoff: true,
+    source: { url: "https://www.sec.gov/Archives/edgar/data/420/000000012326000001/0000000123-26-000001.txt", sha256: "b".repeat(64) },
+    transactions: [
+      { ...derivative, table: "non_derivative", shares: "100.2500", price_per_share: "12.3750", footnote_ids: ["F1"] },
+      derivative,
+      { ...derivative, row: 2, footnote_ids: ["F3"] },
+    ],
+  };
+  const openSubmission = (value: object) => openReceipt(value, "Open Form 4 transaction receipt");
+  openSubmission({ ...submission, issuer_cik: "0000000421" });
+  expect(await panel.findByRole("alert")).toHaveTextContent("refers to a different filing");
+  expect(panel.queryByRole("table")).not.toBeInTheDocument();
+  openSubmission(submission);
+  const table = within(await panel.findByRole("table", { name: "Reported transactions" }));
+  expect(table.getByRole("row", { name: /Table I · 1/ })).toHaveTextContent("100.250012.3750F1");
+  expect(table.getByRole("row", { name: /Table II · 1/ })).toHaveTextContent("40.000Not recordedF2");
+  expect(table.getByRole("row", { name: /Table II · 2/ })).toHaveTextContent("40.000Not recordedF3");
+  expect(panel.getByRole("link", { name: "SEC complete submission text" })).toHaveAttribute("href", submission.source.url);
+  expect(panel.getByText(submission.source.sha256)).toBeInTheDocument();
+  expect(panel.getByText("OLD")).toBeInTheDocument();
+  expect(panel.getByText("EDGAR acceptance in the header (offset unknown)")).toBeInTheDocument();
+  expect(panel.getByText("Retrieval was recorded by the receipt cutoff.")).toBeInTheDocument();
+  openSubmission({ ...submission, source: { ...submission.source, url: "https://example.test/other.txt" } });
+  expect(await panel.findByRole("alert")).toHaveTextContent("valid Form 4 transaction receipt");
+  expect(table.getByText("F3")).toBeInTheDocument();
+  openSubmission({ ...submission, transactions: Array.from({ length: 26 }, (_, index) => ({ ...derivative, row: index + 1 })) });
+  expect(await panel.findByText("Rows 1–25 of 26")).toBeInTheDocument();
+  expect(table.queryByText("Table II · 26")).not.toBeInTheDocument();
+  fireEvent.click(panel.getByRole("button", { name: "Next rows" }));
+  expect(panel.getByText("Rows 26–26 of 26")).toBeInTheDocument();
+  expect(table.getByText("Table II · 26")).toBeInTheDocument();
+  openSubmission({ ...submission, transactions: [] });
+  expect(await panel.findByText("The receipt contains no transaction rows.")).toBeInTheDocument();
+
+  const otherAccession = "0000000123-26-000002";
+  openReceipt({ ...receipt, indexed_tickers: ["AAA"], accession_number: otherAccession });
+  expect(await panel.findByText(`Form 4 · ${otherAccession}`)).toBeInTheDocument();
+  expect(panel.queryByText(submission.source.sha256)).not.toBeInTheDocument();
+  openSubmission(submission);
+  expect(await panel.findByRole("alert")).toHaveTextContent("refers to a different filing");
+  openReceipt({ ...receipt, indexed_tickers: ["AAA"] });
+  await panel.findByText("Form 4 · 0000000123-26-000001");
   openReceipt({ ...receipt, indexed_tickers: ["BBB"] });
   expect(await panel.findByRole("alert")).toHaveTextContent("does not include the selected ticker");
   expect(panel.getByText("Form 4 · 0000000123-26-000001")).toBeInTheDocument();

@@ -4,8 +4,9 @@ import { Link } from "react-router";
 import { CandlestickChart } from "@/components/charts/CandlestickChart";
 import type { TradeMarker } from "@/lib/api";
 import {
-  readReplayForm4Receipt, readReplayResearchIdentity, readReplayResearchReference,
-  type Form4ReferenceResult, type ResearchIdentityReceipt, type ResearchIdentityResult, type ResearchReferenceResult,
+  readReplayForm4Receipt, readReplayForm4Submission, readReplayResearchIdentity, readReplayResearchReference,
+  type Form4Receipt, type Form4ReferenceResult, type Form4Submission, type Form4SubmissionResult,
+  type ResearchIdentityReceipt, type ResearchIdentityResult, type ResearchReferenceResult,
 } from "@/lib/replay-research-reference";
 import {
   advanceReplay, compareReplayExits, decide, finishReplay, newReplay,
@@ -584,6 +585,125 @@ function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: str
   );
 }
 
+const FORM4_PAGE_SIZE = 25;
+
+function ReplayForm4Transactions({ reference }: { reference: Form4Receipt }) {
+  const copy = useReplayCopy();
+  const labels = copy.form4.submission;
+  const unknown = copy.researchReferenceNotRecorded;
+  const revision = useRef(0);
+  const [submission, setSubmission] = useState<Form4Submission>();
+  const [error, setError] = useState<Exclude<Form4SubmissionResult["status"], "ready">>();
+  const [page, setPage] = useState(0);
+  const start = page * FORM4_PAGE_SIZE;
+  const total = submission?.transactions.length ?? 0;
+
+  async function openSubmission(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    event.currentTarget.value = "";
+    const request = ++revision.current;
+    setError(undefined);
+    const result = await readReplayForm4Submission(file, reference);
+    if (request !== revision.current) return;
+    if (result.status === "ready") {
+      setPage(0);
+      setSubmission(result.submission);
+    } else {
+      setError(result.status);
+    }
+  }
+
+  return (
+    <section className="mt-3 min-w-0 border-t pt-3">
+      <h4 id="replay-form4-transactions-title" className="text-sm font-medium">{labels.title}</h4>
+      <p id="replay-form4-transactions-help" className="mt-1 text-xs text-muted-foreground">{labels.help}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="min-w-0 text-xs font-medium">
+          {labels.file}
+          <input type="file" accept=".json,application/json" aria-describedby="replay-form4-transactions-help"
+            onChange={openSubmission}
+            className="mt-1 block max-w-full text-xs file:me-2 file:rounded-md file:border file:bg-background file:px-2 file:py-1" />
+        </label>
+        {submission && (
+          <button type="button" className={control} onClick={() => {
+            revision.current++;
+            setSubmission(undefined);
+            setError(undefined);
+          }}>{labels.clear}</button>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-destructive">{labels.error[error]}</p>}
+      {submission && (
+        <>
+          <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+            {[
+              [labels.ticker, submission.ticker ?? unknown],
+              ...(reference.period === null ? [[copy.form4.period, submission.period]] : []),
+              [labels.accepted, submission.acceptedAtLocal],
+              [copy.form4.retrieved, submission.retrievedAt],
+              ...(submission.cutoff ? [[copy.form4.cutoff, submission.cutoff]] : []),
+              [labels.sha256, submission.sourceSha256],
+            ].map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-muted-foreground">{label}</dt><dd className="break-words font-mono">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {submission.retrievedByCutoff !== null && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {submission.retrievedByCutoff ? copy.form4.retrievedBy : copy.form4.retrievedAfter}
+            </p>
+          )}
+          <a className="mt-2 inline-flex text-xs underline underline-offset-2" href={submission.sourceUrl} target="_blank" rel="noreferrer">
+            {labels.source}
+          </a>
+          {total === 0 ? <p className="mt-2 text-xs text-muted-foreground">{labels.noRows}</p> : (
+            <div className="mt-2 max-w-full overflow-x-auto rounded-md border" tabIndex={0}
+              role="region" aria-labelledby="replay-form4-transactions-title">
+              <table className="w-full min-w-[48rem] text-left text-xs" aria-labelledby="replay-form4-transactions-title">
+                <thead className="bg-muted/40">
+                  <tr>
+                    {[labels.row, labels.security, labels.date, labels.code, labels.side, labels.ownership,
+                      labels.shares, labels.price, labels.footnotes].map((label) => (
+                      <th key={label} scope="col" className="px-2 py-2 font-medium">{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {submission.transactions.slice(start, start + FORM4_PAGE_SIZE).map((row) => (
+                    <tr key={`${row.table}-${row.row}`} className="border-t align-top">
+                      <th scope="row" className="whitespace-nowrap px-2 py-2 font-medium">
+                        {labels.table[row.table]} · {row.row}
+                      </th>
+                      {[row.security, row.date, row.code, row.side ? labels.sides[row.side] : null,
+                        row.ownership ? labels.owners[row.ownership] : null, row.shares, row.price,
+                        row.footnotes.join(", ") || null].map((value, index) => (
+                        <td key={index} className="max-w-56 break-words px-2 py-2">{value ?? unknown}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {total > FORM4_PAGE_SIZE && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button type="button" className={control} disabled={start === 0} onClick={() => setPage(page - 1)}>
+                {labels.previous}
+              </button>
+              <p role="status" className="text-xs">{labels.range(start + 1, Math.min(start + FORM4_PAGE_SIZE, total), total)}</p>
+              <button type="button" className={control} disabled={start + FORM4_PAGE_SIZE >= total} onClick={() => setPage(page + 1)}>
+                {labels.next}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 function ReplayForm4Reference({ ticker }: { ticker: string }) {
   const copy = useReplayCopy();
   const revision = useRef(0);
@@ -648,6 +768,7 @@ function ReplayForm4Reference({ ticker }: { ticker: string }) {
           <a className="mt-2 inline-flex text-xs underline underline-offset-2" href={receipt.sourceUrl} target="_blank" rel="noreferrer">
             {copy.form4.source}
           </a>
+          <ReplayForm4Transactions key={JSON.stringify(receipt)} reference={receipt} />
         </>
       )}
     </section>

@@ -47,7 +47,7 @@ export type ResearchIdentityResult =
   | { status: "ready"; receipt: ResearchIdentityReceipt }
   | { status: ResearchFileError | "noMatch" | "mismatch" };
 
-type Form4Receipt = {
+export type Form4Receipt = {
   cik: string;
   accession: string;
   form: "4" | "4/A";
@@ -64,6 +64,35 @@ type Form4Receipt = {
 export type Form4ReferenceResult =
   | { status: "ready"; receipt: Form4Receipt }
   | { status: ResearchFileError | "missingTickers" | "tickerMismatch" };
+
+type Form4Transaction = {
+  table: "non_derivative" | "derivative";
+  row: number;
+  date: string | null;
+  code: string;
+  security: string | null;
+  shares: string | null;
+  price: string | null;
+  side: "A" | "D" | null;
+  ownership: "D" | "I" | null;
+  footnotes: string[];
+};
+
+export type Form4Submission = {
+  sourceUrl: string;
+  sourceSha256: string;
+  ticker: string | null;
+  period: string;
+  acceptedAtLocal: string;
+  retrievedAt: string;
+  cutoff: string | null;
+  retrievedByCutoff: boolean | null;
+  transactions: Form4Transaction[];
+};
+
+export type Form4SubmissionResult =
+  | { status: "ready"; submission: Form4Submission }
+  | { status: ResearchFileError | "mismatch" };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -240,6 +269,77 @@ export async function readReplayForm4Receipt(file: File, ticker: string): Promis
     receipt: {
       cik, accession, form, period, filingDate, acceptedAt, retrievedAt, cutoff,
       retrievedByCutoff: byCutoff, sourceUrl, sourceSha256: source.sha256,
+    },
+  };
+}
+
+function isReportedText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isDecimalText(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9]+(?:\.[0-9]+)?$/.test(value);
+}
+
+function readForm4Transaction(value: unknown): Form4Transaction | null {
+  if (!isObject(value)) return null;
+  const {
+    table, row, transaction_date: date, transaction_code: code, security_title: security,
+    shares, price_per_share: price, acquired_disposed: side, ownership, footnote_ids: footnotes,
+  } = value;
+  if ((table !== "non_derivative" && table !== "derivative") || !isRowCount(row)
+    || (date !== null && !isDate(date)) || typeof code !== "string" || !/^[A-Z]$/.test(code)
+    || (security !== null && !isReportedText(security))
+    || (shares !== null && !isDecimalText(shares)) || (price !== null && !isDecimalText(price))
+    || (side !== null && side !== "A" && side !== "D")
+    || (ownership !== null && ownership !== "D" && ownership !== "I")
+    || !Array.isArray(footnotes) || !footnotes.every(isReportedText)) return null;
+  return { table, row, date, code, security, shares, price, side, ownership, footnotes };
+}
+
+export async function readReplayForm4Submission(
+  file: File, reference: Form4Receipt,
+): Promise<Form4SubmissionResult> {
+  const input = await readResearchFile(file);
+  if (input.status !== "ready") return input;
+  const {
+    schema_version: version, kind, issuer_cik: cik, accession_number: accession, form,
+    period_of_report: period, filing_date: filingDate, reported_issuer_ticker: ticker,
+    edgar_accepted_at_local: acceptedAtLocal, edgar_acceptance_offset: acceptanceOffset,
+    first_public_at: firstPublicAt, retrieved_at: retrievedAt, retrieval_evidence: retrievalEvidence,
+    as_of: cutoff, retrieved_by_cutoff: retrievedByCutoff, source, transactions,
+  } = input.data;
+  if (version !== 1 || kind !== "sec_form4_complete_submission") return { status: "invalid" };
+  if (cik !== reference.cik || accession !== reference.accession || form !== reference.form
+    || filingDate !== reference.filingDate || (reference.period !== null && period !== reference.period)) {
+    return { status: "mismatch" };
+  }
+  if (!isDate(period) || (ticker !== null && !isReportedText(ticker))
+    || typeof acceptedAtLocal !== "string" || acceptedAtLocal.length !== 19
+    || offsetTimestamp(`${acceptedAtLocal}Z`) === null || acceptanceOffset !== null || firstPublicAt !== null
+    || retrievalEvidence !== "caller_recorded" || typeof retrievedAt !== "string"
+    || (cutoff !== null && typeof cutoff !== "string") || !Array.isArray(transactions)) return { status: "invalid" };
+  const retrievalTime = offsetTimestamp(retrievedAt);
+  const cutoffTime = offsetTimestamp(cutoff);
+  if (retrievalTime === null || (cutoff !== null && cutoffTime === null)) return { status: "invalid" };
+  const byCutoff = cutoffTime === null ? null : retrievalTime <= cutoffTime;
+  if (retrievedByCutoff !== byCutoff) return { status: "invalid" };
+
+  const sourceUrl = `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${accession.replace(/-/g, "")}/${accession}.txt`;
+  if (!isObject(source) || source.url !== sourceUrl || !isDigest(source.sha256)) return { status: "invalid" };
+  const rows: Form4Transaction[] = [];
+  for (const item of transactions) {
+    const row = readForm4Transaction(item);
+    const previous = rows[rows.length - 1];
+    if (!row || (previous?.table === "derivative" && row.table === "non_derivative")
+      || row.row !== (previous?.table === row.table ? previous.row + 1 : 1)) return { status: "invalid" };
+    rows.push(row);
+  }
+  return {
+    status: "ready",
+    submission: {
+      sourceUrl, sourceSha256: source.sha256, ticker, period, acceptedAtLocal, retrievedAt, cutoff,
+      retrievedByCutoff: byCutoff, transactions: rows,
     },
   };
 }
