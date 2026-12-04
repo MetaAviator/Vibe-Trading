@@ -1,3 +1,4 @@
+import { createHash, webcrypto } from "node:crypto";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { loadReplayHistory, saveReplayHistory } from "@/lib/trade-replay-history";
@@ -268,6 +269,8 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
     security_title: "Synthetic restricted stock unit", shares: "40.000", price_per_share: null,
     acquired_disposed: "A", ownership: null, footnote_ids: ["F2"],
   };
+  const originalText = "\uFEFF<SEC-DOCUMENT>fixture\r\n";
+  const sourceSha256 = createHash("sha256").update(originalText).digest("hex");
   const submission = {
     schema_version: 1, kind: "sec_form4_complete_submission", issuer_cik: receipt.indexed_cik,
     accession_number: receipt.accession_number, form: receipt.form, filing_date: receipt.filing_date,
@@ -275,7 +278,7 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
     edgar_accepted_at_local: "2026-01-06T17:30:00", edgar_acceptance_offset: null, first_public_at: null,
     retrieved_at: "2026-01-07T02:00:00Z", retrieval_evidence: "caller_recorded",
     as_of: "2026-01-07T03:00:00Z", retrieved_by_cutoff: true,
-    source: { url: "https://www.sec.gov/Archives/edgar/data/420/000000012326000001/0000000123-26-000001.txt", sha256: "b".repeat(64) },
+    source: { url: "https://www.sec.gov/Archives/edgar/data/420/000000012326000001/0000000123-26-000001.txt", sha256: sourceSha256 },
     transactions: [
       { ...derivative, table: "non_derivative", shares: "100.2500", price_per_share: "12.3750", footnote_ids: ["F1"] },
       derivative,
@@ -296,6 +299,29 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
   expect(panel.getByText("OLD")).toBeInTheDocument();
   expect(panel.getByText("EDGAR acceptance in the header (offset unknown)")).toBeInTheDocument();
   expect(panel.getByText("Retrieval was recorded by the receipt cutoff.")).toBeInTheDocument();
+  const openOriginal = (content: string) => {
+    const bytes = new TextEncoder().encode(content);
+    const file = Object.assign(new File([content], "complete.txt"), { arrayBuffer: async () => bytes.buffer });
+    fireEvent.change(panel.getByLabelText("Check saved Form 4 text"), { target: { files: [file] } });
+  };
+  try {
+    vi.stubGlobal("crypto", webcrypto);
+    openOriginal(originalText.replace("\r\n", "\n"));
+    expect(await panel.findByText("The file's SHA256 differs from this receipt.")).toBeInTheDocument();
+    openOriginal(originalText);
+    expect(await panel.findByText("The file's SHA256 matches this receipt.")).toBeInTheDocument();
+    openSubmission({ ...submission, source: { ...submission.source, sha256: "f".repeat(64) } });
+    await panel.findByText("f".repeat(64));
+    expect(panel.queryByText("The file's SHA256 matches this receipt.")).not.toBeInTheDocument();
+    vi.stubGlobal("crypto", {});
+    openOriginal(originalText);
+    expect(await panel.findByText(/SHA256 is unavailable in this browser/)).toBeInTheDocument();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  openSubmission(submission);
+  await panel.findByText(sourceSha256);
+  expect(panel.queryByText(/SHA256 is unavailable in this browser/)).not.toBeInTheDocument();
   openSubmission({ ...submission, source: { ...submission.source, url: "https://example.test/other.txt" } });
   expect(await panel.findByRole("alert")).toHaveTextContent("valid Form 4 transaction receipt");
   expect(table.getByText("F3")).toBeInTheDocument();

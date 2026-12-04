@@ -1,4 +1,7 @@
+import { sha256Hex } from "./sha256";
+
 const FILE_LIMIT = 1024 * 1024;
+const FORM4_ORIGINAL_LIMIT = 16 * 1024 * 1024;
 const priceBases = {
   close: "split_adjusted",
   closeadj: "split_dividend_spinoff_adjusted",
@@ -93,6 +96,8 @@ export type Form4Submission = {
 export type Form4SubmissionResult =
   | { status: "ready"; submission: Form4Submission }
   | { status: ResearchFileError | "mismatch" };
+
+export type Form4OriginalStatus = "matched" | "mismatch" | "tooLarge" | "readError" | "hashUnavailable";
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -342,4 +347,21 @@ export async function readReplayForm4Submission(
       retrievedByCutoff: byCutoff, transactions: rows,
     },
   };
+}
+
+export async function verifyReplayForm4Original(file: File, expectedSha256: string): Promise<Form4OriginalStatus> {
+  if (file.size > FORM4_ORIGINAL_LIMIT) return "tooLarge";
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await file.arrayBuffer();
+  } catch {
+    return "readError";
+  }
+  try {
+    const digest = await sha256Hex(bytes);
+    if (digest) return digest === expectedSha256 ? "matched" : "mismatch";
+  } catch {
+    return "hashUnavailable";
+  }
+  return "hashUnavailable";
 }

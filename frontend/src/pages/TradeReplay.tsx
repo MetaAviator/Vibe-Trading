@@ -5,7 +5,8 @@ import { CandlestickChart } from "@/components/charts/CandlestickChart";
 import type { TradeMarker } from "@/lib/api";
 import {
   readReplayForm4Receipt, readReplayForm4Submission, readReplayResearchIdentity, readReplayResearchReference,
-  type Form4Receipt, type Form4ReferenceResult, type Form4Submission, type Form4SubmissionResult,
+  verifyReplayForm4Original, type Form4OriginalStatus, type Form4Receipt, type Form4ReferenceResult,
+  type Form4Submission, type Form4SubmissionResult,
   type ResearchIdentityReceipt, type ResearchIdentityResult, type ResearchReferenceResult,
 } from "@/lib/replay-research-reference";
 import {
@@ -587,6 +588,38 @@ function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: str
 
 const FORM4_PAGE_SIZE = 25;
 
+function ReplayForm4Original({ expectedSha256 }: { expectedSha256: string }) {
+  const labels = useReplayCopy().form4.submission.original;
+  const revision = useRef(0);
+  const [status, setStatus] = useState<Form4OriginalStatus | "checking">();
+
+  async function checkOriginal(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    event.currentTarget.value = "";
+    const request = ++revision.current;
+    setStatus("checking");
+    const result = await verifyReplayForm4Original(file, expectedSha256);
+    if (request === revision.current) setStatus(result);
+  }
+
+  const isError = status && status !== "checking" && status !== "matched";
+  return (
+    <div className="mt-2">
+      <label className="block min-w-0 text-xs font-medium">
+        {labels.file}
+        <input type="file" accept=".txt,text/plain" aria-describedby="replay-form4-original-help"
+          onChange={checkOriginal}
+          className="mt-1 block max-w-full text-xs file:me-2 file:rounded-md file:border file:bg-background file:px-2 file:py-1" />
+      </label>
+      <p id="replay-form4-original-help" className="mt-1 text-xs text-muted-foreground">{labels.help}</p>
+      <p role="status" className={`text-xs ${isError ? "text-destructive" : "text-muted-foreground"}`}>
+        {status && labels[status]}
+      </p>
+    </div>
+  );
+}
+
 function ReplayForm4Transactions({ reference }: { reference: Form4Receipt }) {
   const copy = useReplayCopy();
   const labels = copy.form4.submission;
@@ -658,6 +691,7 @@ function ReplayForm4Transactions({ reference }: { reference: Form4Receipt }) {
           <a className="mt-2 inline-flex text-xs underline underline-offset-2" href={submission.sourceUrl} target="_blank" rel="noreferrer">
             {labels.source}
           </a>
+          <ReplayForm4Original key={submission.sourceSha256} expectedSha256={submission.sourceSha256} />
           {total === 0 ? <p className="mt-2 text-xs text-muted-foreground">{labels.noRows}</p> : (
             <div className="mt-2 max-w-full overflow-x-auto rounded-md border" tabIndex={0}
               role="region" aria-labelledby="replay-form4-transactions-title">
