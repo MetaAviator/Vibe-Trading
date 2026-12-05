@@ -26,6 +26,23 @@ _TIMESTAMP = re.compile(
     r"(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-5][0-9])"
 )
 _COLUMNS = ("accessionNumber", "form", "filingDate", "reportDate", "acceptanceDateTime")
+_RETRIEVAL_URL = re.compile(r"https://[A-Za-z0-9.-]+/[!-~]*")
+
+
+def _form4_source(url: str, sha256: str, retrieved_from: str | None) -> dict[str, str]:
+    source = {"url": url, "sha256": sha256}
+    if retrieved_from is not None:
+        if (
+            not isinstance(retrieved_from, str)
+            or len(retrieved_from) > 512
+            or not _RETRIEVAL_URL.fullmatch(retrieved_from)
+            or any(char in retrieved_from for char in "?#\\")
+        ):
+            raise ValueError(
+                "retrieval URL must be HTTPS without credentials, query or fragment"
+            )
+        source["retrieved_from"] = retrieved_from
+    return source
 
 
 def _indexed_cik(value: Any) -> str:
@@ -93,6 +110,7 @@ def build_form4_receipt(
     retrieved_at: str,
     expected_sha256: str | None = None,
     as_of: str | None = None,
+    retrieved_from: str | None = None,
 ) -> dict[str, Any]:
     """Verify one locally archived index row and preserve each distinct date."""
     expected_cik = _indexed_cik(cik)
@@ -142,10 +160,11 @@ def build_form4_receipt(
         "retrieval_evidence": "caller_recorded",
         "as_of": as_of,
         "retrieved_by_cutoff": retrieval_time <= cutoff if cutoff is not None else None,
-        "source": {
-            "url": f"https://data.sec.gov/submissions/CIK{expected_cik}.json",
-            "sha256": sha256,
-        },
+        "source": _form4_source(
+            f"https://data.sec.gov/submissions/CIK{expected_cik}.json",
+            sha256,
+            retrieved_from,
+        ),
     }
     if "tickers" in document:
         result["indexed_tickers"] = _indexed_tickers(document["tickers"])
@@ -160,6 +179,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--retrieved-at", required=True)
     parser.add_argument("--expected-sha256")
     parser.add_argument("--as-of")
+    parser.add_argument(
+        "--retrieved-from", help="public HTTPS URL where the local file was obtained"
+    )
     args = parser.parse_args(argv)
     try:
         result = build_form4_receipt(
@@ -169,6 +191,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             retrieved_at=args.retrieved_at,
             expected_sha256=args.expected_sha256,
             as_of=args.as_of,
+            retrieved_from=args.retrieved_from,
         )
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)

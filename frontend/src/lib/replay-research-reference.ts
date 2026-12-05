@@ -62,6 +62,7 @@ export type Form4Receipt = {
   retrievedByCutoff: boolean | null;
   sourceUrl: string;
   sourceSha256: string;
+  retrievedFrom?: string;
 };
 
 export type Form4ReferenceResult =
@@ -84,6 +85,7 @@ type Form4Transaction = {
 export type Form4Submission = {
   sourceUrl: string;
   sourceSha256: string;
+  retrievedFrom?: string;
   ticker: string | null;
   period: string;
   acceptedAtLocal: string;
@@ -105,6 +107,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function isDigest(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+
+function isForm4Source(value: unknown, canonicalUrl: string): value is {
+  sha256: string;
+  retrieved_from?: string;
+} {
+  if (!isObject(value) || value.url !== canonicalUrl || !isDigest(value.sha256)) return false;
+  const acquired = value.retrieved_from;
+  return acquired === undefined || (typeof acquired === "string" && acquired.length <= 512
+    && /^https:\/\/[A-Za-z0-9.-]+\/[!-~]*$/.test(acquired) && !/[\s?#\\]/.test(acquired));
 }
 
 function isDate(value: unknown): value is string {
@@ -253,7 +265,7 @@ export async function readReplayForm4Receipt(file: File, ticker: string): Promis
     || !isDate(filingDate) || (period !== null && !isDate(period)) || firstPublicAt !== null
     || retrievalEvidence !== "caller_recorded") return { status: "invalid" };
   const sourceUrl = `https://data.sec.gov/submissions/CIK${cik}.json`;
-  if (!isObject(source) || source.url !== sourceUrl || !isDigest(source.sha256)) return { status: "invalid" };
+  if (!isForm4Source(source, sourceUrl)) return { status: "invalid" };
   if (typeof retrievedAt !== "string" || (acceptedAt !== null && typeof acceptedAt !== "string")
     || (cutoff !== null && typeof cutoff !== "string")) return { status: "invalid" };
   const retrievalTime = offsetTimestamp(retrievedAt);
@@ -274,6 +286,7 @@ export async function readReplayForm4Receipt(file: File, ticker: string): Promis
     receipt: {
       cik, accession, form, period, filingDate, acceptedAt, retrievedAt, cutoff,
       retrievedByCutoff: byCutoff, sourceUrl, sourceSha256: source.sha256,
+      retrievedFrom: source.retrieved_from,
     },
   };
 }
@@ -331,7 +344,7 @@ export async function readReplayForm4Submission(
   if (retrievedByCutoff !== byCutoff) return { status: "invalid" };
 
   const sourceUrl = `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${accession.replace(/-/g, "")}/${accession}.txt`;
-  if (!isObject(source) || source.url !== sourceUrl || !isDigest(source.sha256)) return { status: "invalid" };
+  if (!isForm4Source(source, sourceUrl)) return { status: "invalid" };
   const rows: Form4Transaction[] = [];
   for (const item of transactions) {
     const row = readForm4Transaction(item);
@@ -344,7 +357,7 @@ export async function readReplayForm4Submission(
     status: "ready",
     submission: {
       sourceUrl, sourceSha256: source.sha256, ticker, period, acceptedAtLocal, retrievedAt, cutoff,
-      retrievedByCutoff: byCutoff, transactions: rows,
+      retrievedByCutoff: byCutoff, retrievedFrom: source.retrieved_from, transactions: rows,
     },
   };
 }

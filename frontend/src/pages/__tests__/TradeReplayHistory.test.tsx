@@ -254,7 +254,10 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
     filing_date: "2026-01-06", edgar_accepted_at: "2026-01-06T22:30:00Z", first_public_at: null,
     retrieved_at: "2026-01-07T00:45:00.000002Z", retrieval_evidence: "caller_recorded",
     as_of: "2026-01-07T08:45:00.000001+08:00", retrieved_by_cutoff: false,
-    source: { url: "https://data.sec.gov/submissions/CIK0000000420.json", sha256: "a".repeat(64) },
+    source: {
+      url: "https://data.sec.gov/submissions/CIK0000000420.json", sha256: "a".repeat(64),
+      retrieved_from: "https://index-archive.example/CIK0000000420.json",
+    },
   };
   openReceipt(receipt);
   expect(await panel.findByRole("alert")).toHaveTextContent("no SEC index ticker codes");
@@ -264,6 +267,7 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
   expect(panel.getByText("2026-01-06T22:30:00Z")).toBeInTheDocument();
   expect(panel.getByText("Not recorded")).toBeInTheDocument();
   expect(panel.getByRole("link", { name: "SEC index" })).toHaveAttribute("href", receipt.source.url);
+  expect(panel.getByText(receipt.source.retrieved_from)).toBeInTheDocument();
   const derivative = {
     table: "derivative", row: 1, transaction_date: "2026-01-02", transaction_code: "A",
     security_title: "Synthetic restricted stock unit", shares: "40.000", price_per_share: null,
@@ -278,7 +282,10 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
     edgar_accepted_at_local: "2026-01-06T17:30:00", edgar_acceptance_offset: null, first_public_at: null,
     retrieved_at: "2026-01-07T02:00:00Z", retrieval_evidence: "caller_recorded",
     as_of: "2026-01-07T03:00:00Z", retrieved_by_cutoff: true,
-    source: { url: "https://www.sec.gov/Archives/edgar/data/420/000000012326000001/0000000123-26-000001.txt", sha256: sourceSha256 },
+    source: {
+      url: "https://www.sec.gov/Archives/edgar/data/420/000000012326000001/0000000123-26-000001.txt",
+      sha256: sourceSha256, retrieved_from: "https://filing-archive.example/complete.txt",
+    },
     transactions: [
       { ...derivative, table: "non_derivative", shares: "100.2500", price_per_share: "12.3750", footnote_ids: ["F1"] },
       derivative,
@@ -295,6 +302,7 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
   expect(table.getByRole("row", { name: /Table II · 1/ })).toHaveTextContent("40.000Not recordedF2");
   expect(table.getByRole("row", { name: /Table II · 2/ })).toHaveTextContent("40.000Not recordedF3");
   expect(panel.getByRole("link", { name: "SEC complete submission text" })).toHaveAttribute("href", submission.source.url);
+  expect(panel.getByText(submission.source.retrieved_from)).toBeInTheDocument();
   expect(panel.getByText(submission.source.sha256)).toBeInTheDocument();
   expect(panel.getByText("OLD")).toBeInTheDocument();
   expect(panel.getByText("EDGAR acceptance in the header (offset unknown)")).toBeInTheDocument();
@@ -325,6 +333,8 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
   openSubmission({ ...submission, source: { ...submission.source, url: "https://example.test/other.txt" } });
   expect(await panel.findByRole("alert")).toHaveTextContent("valid Form 4 transaction receipt");
   expect(table.getByText("F3")).toBeInTheDocument();
+  openSubmission({ ...submission, source: { ...submission.source, retrieved_from: "https://example.test/file?token=example" } });
+  expect(await panel.findByRole("alert")).toHaveTextContent("valid Form 4 transaction receipt");
   openSubmission({ ...submission, transactions: Array.from({ length: 26 }, (_, index) => ({ ...derivative, row: index + 1 })) });
   expect(await panel.findByText("Rows 1–25 of 26")).toBeInTheDocument();
   expect(table.queryByText("Table II · 26")).not.toBeInTheDocument();

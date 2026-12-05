@@ -675,6 +675,7 @@ function ReplayForm4Transactions({ reference }: { reference: Form4Receipt }) {
               ...(reference.period === null ? [[copy.form4.period, submission.period]] : []),
               [labels.accepted, submission.acceptedAtLocal],
               [copy.form4.retrieved, submission.retrievedAt],
+              ...(submission.retrievedFrom ? [[copy.form4.retrievedFrom, submission.retrievedFrom]] : []),
               ...(submission.cutoff ? [[copy.form4.cutoff, submission.cutoff]] : []),
               [labels.sha256, submission.sourceSha256],
             ].map(([label, value]) => (
@@ -791,6 +792,7 @@ function ReplayForm4Reference({ ticker }: { ticker: string }) {
               [copy.form4.accepted, receipt.acceptedAt ?? copy.researchReferenceNotRecorded],
               [copy.form4.publicAt, copy.researchReferenceNotRecorded],
               [copy.form4.retrieved, receipt.retrievedAt],
+              ...(receipt.retrievedFrom ? [[copy.form4.retrievedFrom, receipt.retrievedFrom]] : []),
               ...(receipt.cutoff ? [[copy.form4.cutoff, receipt.cutoff]] : []),
               [copy.form4.sha256, receipt.sourceSha256],
             ].map(([label, value]) => (

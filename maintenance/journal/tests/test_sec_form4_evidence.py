@@ -40,11 +40,37 @@ def test_receipt_keeps_dates_separate_and_compares_cutoff_offsets(capsys):
     assert result["retrieved_at"] == RETRIEVED
     assert result["retrieval_evidence"] == "caller_recorded"
     assert result["retrieved_by_cutoff"] is True
+    assert "retrieved_from" not in result["source"]
     assert form4.main(args) == 0
     assert capsys.readouterr().out == output
     args[-1] = "2026-01-06T23:00:00Z"
     assert form4.main(args) == 0
     assert json.loads(capsys.readouterr().out)["retrieved_by_cutoff"] is False
+    archive = "https://archive.example/snapshots/CIK0000000420.json"
+    assert form4.main([*args, "--retrieved-from", archive]) == 0
+    captured = json.loads(capsys.readouterr().out)
+    assert captured["source"] == {**result["source"], "retrieved_from": archive}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://archive.example/doc.txt",
+        "https://user@archive.example/doc.txt",
+        "https://archive.example/doc.txt?token=example",
+        "https://archive.example/doc.txt#fragment",
+        "https://archive.example/doc.txt\n",
+    ],
+)
+def test_rejects_unshareable_retrieval_url(url):
+    with pytest.raises(ValueError, match="retrieval URL must be HTTPS"):
+        form4.build_form4_receipt(
+            FIXTURE,
+            cik="420",
+            accession=ACCESSION,
+            retrieved_at=RETRIEVED,
+            retrieved_from=url,
+        )
 
 
 def test_amendment_is_selected_by_its_own_accession():
