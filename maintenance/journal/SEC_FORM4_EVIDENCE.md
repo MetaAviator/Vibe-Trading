@@ -58,3 +58,16 @@ python3.12 -S -m maintenance.journal.sec_form4_index_compare index-a.json index-
 ```
 
 JSON 保留两份时间收据和各字段的 `match`、`conflict` 或 `missing` 状态。受理时间按实际时点比较，绝对差值以十进制微秒文本输出，任一侧缺值则为空。相同文件 SHA256 会标记 `same_snapshot`。成功复算的退出码为 0，字段分歧由 JSON 的 `status` 表示。原件校验失败时返回 2，标准输出无报告。
+
+### 移交索引对照证据包
+
+将两份原始快照与上一条命令生成的 `comparison.json` 打包。同一份原始字节和同一对照结果会生成逐字节一致的 ZIP。请随包另记 `bundle_sha256`，接收方用固定版本仓库中的命令核对整包并从原始索引独立复算。
+
+```sh
+python3.12 -S -m maintenance.journal.sec_form4_index_bundle build \
+  index-a.json index-b.json comparison.json --output form4-evidence.zip
+python3.12 -S -m maintenance.journal.sec_form4_index_bundle verify \
+  form4-evidence.zip --expected-sha256 "$FORM4_ZIP_SHA256"
+```
+
+验证在本机直接读取 ZIP。包内仅含两个原始索引和一份对照报告，索引各最多 16 MiB，报告最多 64 MiB。结果包含整包摘要和复算的对照。原件、受理时间、来源和取得记录按各自含义保留。来源真实性与首次公开时间须用独立证据核对。

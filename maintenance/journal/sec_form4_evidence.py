@@ -103,7 +103,7 @@ def _indexed_tickers(value: Any) -> list[str]:
 
 
 def build_form4_receipt(
-    snapshot: str | Path,
+    snapshot: str | Path | bytes,
     *,
     cik: str,
     accession: str,
@@ -120,8 +120,11 @@ def build_form4_receipt(
     cutoff = _with_offset(as_of, "research cutoff") if as_of is not None else None
     if expected_sha256 is not None:
         _check_digest(expected_sha256)
-    with Path(snapshot).open("rb") as stream:
-        raw = stream.read(MAX_SOURCE_BYTES + 1)
+    if isinstance(snapshot, bytes):
+        raw = snapshot
+    else:
+        with Path(snapshot).open("rb") as stream:
+            raw = stream.read(MAX_SOURCE_BYTES + 1)
     if len(raw) > MAX_SOURCE_BYTES:
         raise ValueError("SEC submissions snapshot exceeds its byte limit")
     sha256 = _digest(raw)
