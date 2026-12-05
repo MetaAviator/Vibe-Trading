@@ -44,3 +44,17 @@ python3.12 -S -m maintenance.journal.sec_form4_evidence \
 打开时间收据后，展开「对照索引快照」，选择同一 CIK 和申报编号的第二份时间收据。页面并列保留取得地址、快照 SHA256、表单类型、申报日期、报告期和索引受理时间。受理时间用明确的时区偏移比较实际时刻，并报告差值。缺失值显示为无法比较，相同 SHA256 会提示引用了同一快照。
 
 索引有分歧时，可打开完整申报的逐笔收据查看报头记录。对照区保留原值，首次公开时间仍由独立的公开证据决定。
+
+### 从原始索引离线复算差异
+
+接收方可用 Python 3.12 标准库核对两份本机索引及各自另行登记的 SHA256。提供同一个 CIK、申报编号与两次实际取得时间。可分别加上 `--left-retrieved-from`、`--right-retrieved-from` 记录取得地址，并用 `--as-of` 比较两次取得记录与同一截止点。
+
+```sh
+python3.12 -S -m maintenance.journal.sec_form4_index_compare index-a.json index-b.json \
+  --cik 420 --accession 0000000123-26-000001 \
+  --left-sha256 "$INDEX_A_SHA256" --right-sha256 "$INDEX_B_SHA256" \
+  --left-retrieved-at 2026-01-07T00:45:00Z \
+  --right-retrieved-at 2026-01-07T01:45:00Z
+```
+
+JSON 保留两份时间收据和各字段的 `match`、`conflict` 或 `missing` 状态。受理时间按实际时点比较，绝对差值以十进制微秒文本输出，任一侧缺值则为空。相同文件 SHA256 会标记 `same_snapshot`。成功复算的退出码为 0，字段分歧由 JSON 的 `status` 表示。原件校验失败时返回 2，标准输出无报告。
