@@ -20,6 +20,7 @@ from .research_bundle_check import (
 
 MAX_SOURCE_BYTES = 16 * 1024 * 1024
 _ACCESSION = re.compile(r"[0-9]{10}-[0-9]{2}-[0-9]{6}")
+_TICKER = re.compile(r"[A-Z0-9][A-Z0-9./^\-]{0,31}")
 _TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-5][0-9])"
@@ -70,6 +71,20 @@ def _recent_filing(document: dict[str, Any], accession: str) -> dict[str, Any]:
     }
 
 
+def _indexed_tickers(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        raise ValueError("SEC index tickers must be an array")
+    tickers = set()
+    for item in value:
+        if not isinstance(item, str):
+            raise ValueError("invalid ticker in the SEC index")
+        ticker = item.strip()
+        if not ticker.isascii() or not _TICKER.fullmatch(ticker.upper()):
+            raise ValueError("invalid ticker in the SEC index")
+        tickers.add(ticker.upper())
+    return sorted(tickers)
+
+
 def build_form4_receipt(
     snapshot: str | Path,
     *,
@@ -113,7 +128,7 @@ def build_form4_receipt(
     else:
         _with_offset(accepted, "EDGAR acceptance time")
 
-    return {
+    result = {
         "schema_version": 1,
         "kind": "sec_form4_filing_index",
         "indexed_cik": expected_cik,
@@ -132,6 +147,9 @@ def build_form4_receipt(
             "sha256": sha256,
         },
     }
+    if "tickers" in document:
+        result["indexed_tickers"] = _indexed_tickers(document["tickers"])
+    return result
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -31,6 +31,7 @@ def test_receipt_keeps_dates_separate_and_compares_cutoff_offsets(capsys):
     output = capsys.readouterr().out
     result = json.loads(output)
     assert result["indexed_cik"] == "0000000420"
+    assert result["indexed_tickers"] == ["AAA"]
     assert result["form"] == "4"
     assert result["period_of_report"] == "2026-01-02"
     assert result["filing_date"] == "2026-01-06"
@@ -56,6 +57,25 @@ def test_amendment_is_selected_by_its_own_accession():
     assert receipt["form"] == "4/A"
     assert receipt["as_of"] is None
     assert receipt["retrieved_by_cutoff"] is None
+
+
+def test_legacy_index_and_snapshot_ticker_mapping(tmp_path):
+    source = tmp_path / "source.json"
+    document = json.loads(FIXTURE.read_bytes())
+    args = dict(cik="420", accession=ACCESSION, retrieved_at=RETRIEVED)
+    document.pop("tickers")
+    source.write_text(json.dumps(document))
+    assert "indexed_tickers" not in form4.build_form4_receipt(source, **args)
+    document["tickers"] = [" aaa ", "BBB.B", "AAA"]
+    source.write_text(json.dumps(document))
+    assert form4.build_form4_receipt(source, **args)["indexed_tickers"] == [
+        "AAA",
+        "BBB.B",
+    ]
+    document["tickers"] = [True]
+    source.write_text(json.dumps(document))
+    with pytest.raises(ValueError, match="invalid ticker"):
+        form4.build_form4_receipt(source, **args)
 
 
 @pytest.mark.parametrize(

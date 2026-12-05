@@ -47,6 +47,24 @@ export type ResearchIdentityResult =
   | { status: "ready"; receipt: ResearchIdentityReceipt }
   | { status: ResearchFileError | "noMatch" | "mismatch" };
 
+type Form4Receipt = {
+  cik: string;
+  accession: string;
+  form: "4" | "4/A";
+  period: string | null;
+  filingDate: string;
+  acceptedAt: string | null;
+  retrievedAt: string;
+  cutoff: string | null;
+  retrievedByCutoff: boolean | null;
+  sourceUrl: string;
+  sourceSha256: string;
+};
+
+export type Form4ReferenceResult =
+  | { status: "ready"; receipt: Form4Receipt }
+  | { status: ResearchFileError | "missingTickers" | "tickerMismatch" };
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -174,4 +192,54 @@ export async function readReplayResearchIdentity(
   const match = readIdentityMatch(matches[symbol], reference);
   if (!match) return { status: "invalid" };
   return { status: "ready", receipt: { snapshotSha256, extractedAt, extractionTimezone, match } };
+}
+
+function offsetTimestamp(value: unknown): bigint | null {
+  if (typeof value !== "string") return null;
+  const match = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.(\d{1,6}))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
+  if (!match || !isDate(match[1]) || match[6] === "-00:00") return null;
+  const [, date, hours, minutes, seconds, fraction, offset] = match;
+  const milliseconds = Date.parse(`${date}T${hours}:${minutes}:${seconds}${offset}`);
+  if (!Number.isSafeInteger(milliseconds)) return null;
+  return BigInt(milliseconds) * 1000n + BigInt((fraction ?? "").padEnd(6, "0"));
+}
+
+export async function readReplayForm4Receipt(file: File, ticker: string): Promise<Form4ReferenceResult> {
+  const input = await readResearchFile(file);
+  if (input.status !== "ready") return input;
+  const {
+    schema_version: version, kind, indexed_cik: cik, accession_number: accession, form,
+    period_of_report: period, filing_date: filingDate, edgar_accepted_at: acceptedAt,
+    first_public_at: firstPublicAt, retrieved_at: retrievedAt, retrieval_evidence: retrievalEvidence,
+    as_of: cutoff, retrieved_by_cutoff: retrievedByCutoff, source, indexed_tickers: tickers,
+  } = input.data;
+  if (version !== 1 || kind !== "sec_form4_filing_index" || (form !== "4" && form !== "4/A")
+    || typeof cik !== "string" || !/^\d{10}$/.test(cik) || cik === "0000000000"
+    || typeof accession !== "string" || !/^\d{10}-\d{2}-\d{6}$/.test(accession)
+    || !isDate(filingDate) || (period !== null && !isDate(period)) || firstPublicAt !== null
+    || retrievalEvidence !== "caller_recorded") return { status: "invalid" };
+  const sourceUrl = `https://data.sec.gov/submissions/CIK${cik}.json`;
+  if (!isObject(source) || source.url !== sourceUrl || !isDigest(source.sha256)) return { status: "invalid" };
+  if (typeof retrievedAt !== "string" || (acceptedAt !== null && typeof acceptedAt !== "string")
+    || (cutoff !== null && typeof cutoff !== "string")) return { status: "invalid" };
+  const retrievalTime = offsetTimestamp(retrievedAt);
+  const cutoffTime = offsetTimestamp(cutoff);
+  if (retrievalTime === null || (acceptedAt !== null && offsetTimestamp(acceptedAt) === null)
+    || (cutoff !== null && cutoffTime === null)) return { status: "invalid" };
+  const byCutoff = cutoffTime === null ? null : retrievalTime <= cutoffTime;
+  if (retrievedByCutoff !== byCutoff) return { status: "invalid" };
+
+  if (tickers === undefined) return { status: "missingTickers" };
+  if (!Array.isArray(tickers) || !tickers.every((item) =>
+    typeof item === "string" && /^[A-Z0-9][A-Z0-9./^\-]{0,31}$/.test(item))) return { status: "invalid" };
+  if (tickers.length === 0) return { status: "missingTickers" };
+  if (!/^[A-Za-z0-9][A-Za-z0-9./^\-]{0,31}$/.test(ticker)
+    || !tickers.includes(ticker.toUpperCase())) return { status: "tickerMismatch" };
+  return {
+    status: "ready",
+    receipt: {
+      cik, accession, form, period, filingDate, acceptedAt, retrievedAt, cutoff,
+      retrievedByCutoff: byCutoff, sourceUrl, sourceSha256: source.sha256,
+    },
+  };
 }
