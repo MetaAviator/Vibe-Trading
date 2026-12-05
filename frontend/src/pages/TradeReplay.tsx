@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { ArrowRight, ChartCandlestick, ChevronRight, LockKeyhole, RotateCcw } from "lucide-react";
 import { Link } from "react-router";
 import { CandlestickChart } from "@/components/charts/CandlestickChart";
 import type { TradeMarker } from "@/lib/api";
 import {
-  readReplayForm4Receipt, readReplayForm4Submission, readReplayResearchIdentity, readReplayResearchReference,
+  compareReplayForm4Indexes, readReplayForm4Receipt, readReplayForm4Submission, readReplayResearchIdentity, readReplayResearchReference,
   verifyReplayForm4Original, type Form4OriginalStatus, type Form4Receipt, type Form4ReferenceResult,
   type Form4Submission, type Form4SubmissionResult,
   type ResearchIdentityReceipt, type ResearchIdentityResult, type ResearchReferenceResult,
@@ -739,6 +739,130 @@ function ReplayForm4Transactions({ reference }: { reference: Form4Receipt }) {
   );
 }
 
+function ReplayForm4IndexComparison({ reference, ticker }: { reference: Form4Receipt; ticker: string }) {
+  const copy = useReplayCopy();
+  const labels = copy.form4.comparison;
+  const unknown = copy.researchReferenceNotRecorded;
+  const revision = useRef(0);
+  const [comparison, setComparison] = useState<{
+    receipt: Form4Receipt;
+    result: NonNullable<ReturnType<typeof compareReplayForm4Indexes>>;
+  }>();
+  const [error, setError] = useState<Exclude<Form4ReferenceResult["status"], "ready"> | "mismatch">();
+
+  async function openComparison(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    event.currentTarget.value = "";
+    const request = ++revision.current;
+    setError(undefined);
+    const input = await readReplayForm4Receipt(file, ticker);
+    if (request !== revision.current) return;
+    if (input.status !== "ready") {
+      setError(input.status);
+      return;
+    }
+    const result = compareReplayForm4Indexes(reference, input.receipt);
+    if (result) setComparison({ receipt: input.receipt, result });
+    else setError("mismatch");
+  }
+
+  const fieldLabels = {
+    form: labels.form,
+    filingDate: copy.form4.filingDate,
+    period: copy.form4.period,
+    acceptedAt: copy.form4.accepted,
+  };
+  const difference = comparison?.result.difference;
+  let differenceLabel: string | undefined;
+  if (difference) {
+    const perSecond = 1_000_000n;
+    const perHour = 3600n * perSecond;
+    const seconds = difference / perSecond;
+    const fraction = (difference % perSecond).toString().padStart(6, "0").replace(/0+$/, "");
+    differenceLabel = difference % perHour === 0n
+      ? labels.hoursApart(difference / perHour)
+      : labels.secondsApart(fraction ? `${seconds}.${fraction}` : seconds.toString());
+  }
+
+  return (
+    <details className="mt-3 min-w-0 border-t pt-3">
+      <summary id="replay-form4-compare-title" className="cursor-pointer text-sm font-medium">{labels.title}</summary>
+      <p id="replay-form4-compare-help" className="mt-1 text-xs text-muted-foreground">{labels.help}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="min-w-0 text-xs font-medium">
+          {labels.file}
+          <input type="file" accept=".json,application/json" aria-describedby="replay-form4-compare-help"
+            onChange={openComparison}
+            className="mt-1 block max-w-full text-xs file:me-2 file:rounded-md file:border file:bg-background file:px-2 file:py-1" />
+        </label>
+        {comparison && (
+          <button type="button" className={control} onClick={() => {
+            revision.current++;
+            setComparison(undefined);
+            setError(undefined);
+          }}>{labels.clear}</button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {error === "mismatch" ? labels.mismatch : copy.form4.error[error]}
+        </p>
+      )}
+      {comparison && (
+        <>
+          <p role="status" className="mt-2 text-xs font-medium">
+            {labels.summaries[comparison.result.status]} {differenceLabel}
+          </p>
+          {comparison.result.sameSnapshot && <p className="mt-1 text-xs text-muted-foreground">{labels.sameSnapshot}</p>}
+          <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+            {[
+              { label: labels.primary, receipt: reference },
+              { label: labels.comparison, receipt: comparison.receipt },
+            ].map(({ label, receipt }) => (
+              <div key={label} className="min-w-0 rounded-md border p-2">
+                <h4 className="font-medium">{label}</h4>
+                <dl className="mt-1 space-y-1">
+                  <div>
+                    <dt className="text-muted-foreground">{copy.form4.retrievedFrom}</dt>
+                    <dd className="break-words">{receipt.retrievedFrom ?? unknown}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{copy.form4.sha256}</dt>
+                    <dd className="break-words font-mono">{receipt.sourceSha256}</dd>
+                  </div>
+                </dl>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 max-w-full overflow-x-auto rounded-md border" tabIndex={0}
+            role="region" aria-labelledby="replay-form4-compare-title">
+            <table className="w-full min-w-[42rem] text-left text-xs" aria-labelledby="replay-form4-compare-title">
+              <thead className="bg-muted/40">
+                <tr>
+                  {[labels.field, labels.primary, labels.comparison, labels.result].map((label) => (
+                    <th key={label} scope="col" className="px-2 py-2 font-medium">{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {comparison.result.rows.map(({ field, left, right, status }) => (
+                  <tr key={field} className="border-t">
+                    <th scope="row" className="px-2 py-2 font-medium">{fieldLabels[field]}</th>
+                    <td className="whitespace-nowrap px-2 py-2 font-mono">{left ?? unknown}</td>
+                    <td className="whitespace-nowrap px-2 py-2 font-mono">{right ?? unknown}</td>
+                    <td className="px-2 py-2">{labels[status]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </details>
+  );
+}
+
 function ReplayForm4Reference({ ticker }: { ticker: string }) {
   const copy = useReplayCopy();
   const revision = useRef(0);
@@ -804,7 +928,10 @@ function ReplayForm4Reference({ ticker }: { ticker: string }) {
           <a className="mt-2 inline-flex text-xs underline underline-offset-2" href={receipt.sourceUrl} target="_blank" rel="noreferrer">
             {copy.form4.source}
           </a>
-          <ReplayForm4Transactions key={JSON.stringify(receipt)} reference={receipt} />
+          <Fragment key={JSON.stringify(receipt)}>
+            <ReplayForm4IndexComparison reference={receipt} ticker={ticker} />
+            <ReplayForm4Transactions reference={receipt} />
+          </Fragment>
         </>
       )}
     </section>

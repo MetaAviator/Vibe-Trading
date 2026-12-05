@@ -69,6 +69,9 @@ export type Form4ReferenceResult =
   | { status: "ready"; receipt: Form4Receipt }
   | { status: ResearchFileError | "missingTickers" | "tickerMismatch" };
 
+type Form4IndexField = "form" | "filingDate" | "period" | "acceptedAt";
+type Form4IndexFieldStatus = "match" | "conflict" | "missing";
+
 type Form4Transaction = {
   table: "non_derivative" | "derivative";
   row: number;
@@ -289,6 +292,32 @@ export async function readReplayForm4Receipt(file: File, ticker: string): Promis
       retrievedFrom: source.retrieved_from,
     },
   };
+}
+
+export function compareReplayForm4Indexes(primary: Form4Receipt, comparison: Form4Receipt) {
+  if (primary.cik !== comparison.cik || primary.accession !== comparison.accession) return null;
+
+  const primaryAcceptance = offsetTimestamp(primary.acceptedAt);
+  const comparisonAcceptance = offsetTimestamp(comparison.acceptedAt);
+  const acceptanceDifference = primaryAcceptance === null || comparisonAcceptance === null
+    ? null : comparisonAcceptance - primaryAcceptance;
+  const fields: Form4IndexField[] = ["form", "filingDate", "period", "acceptedAt"];
+  const rows = fields.map((field) => {
+    const left = primary[field];
+    const right = comparison[field];
+    let status: Form4IndexFieldStatus = "missing";
+    if (field === "acceptedAt") {
+      if (acceptanceDifference !== null) status = acceptanceDifference === 0n ? "match" : "conflict";
+    } else if (left !== null && right !== null) {
+      status = left === right ? "match" : "conflict";
+    }
+    return { field, left, right, status };
+  });
+  const difference = acceptanceDifference !== null && acceptanceDifference < 0n
+    ? -acceptanceDifference : acceptanceDifference;
+  const status = rows.some((row) => row.status === "conflict") ? "conflict"
+    : rows.some((row) => row.status === "missing") ? "missing" : "match";
+  return { rows, difference, status, sameSnapshot: primary.sourceSha256 === comparison.sourceSha256 } as const;
 }
 
 function isReportedText(value: unknown): value is string {

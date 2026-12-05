@@ -344,10 +344,46 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
   openSubmission({ ...submission, transactions: [] });
   expect(await panel.findByText("The receipt contains no transaction rows.")).toBeInTheDocument();
 
+  const compareSummary = panel.getByText("Compare index snapshots");
+  fireEvent.click(compareSummary);
+  const comparison = within(compareSummary.closest("details")!);
+  const comparisonReceipt = {
+    ...receipt, indexed_tickers: ["AAA"], edgar_accepted_at: "2026-01-07T02:30:00Z",
+    source: { ...receipt.source, sha256: "d".repeat(64), retrieved_from: "https://second.example/index.json" },
+  };
+  const openComparison = (value: object) => openReceipt(value, "Open comparison timeline receipt");
+  openComparison(comparisonReceipt);
+  expect(await comparison.findByRole("status")).toHaveTextContent("Acceptance times differ by 4 hours.");
+  expect(comparison.getByText(receipt.source.retrieved_from)).toBeInTheDocument();
+  expect(comparison.getByText(comparisonReceipt.source.retrieved_from)).toBeInTheDocument();
+  const compared = within(comparison.getByRole("table", { name: "Compare index snapshots" }));
+  expect(compared.getByRole("row", { name: /Acceptance timestamp/ }))
+    .toHaveTextContent("2026-01-06T22:30:00Z2026-01-07T02:30:00ZDifferent");
+  expect(compared.getByRole("row", { name: /Period of report/ })).toHaveTextContent("Match");
+
+  openComparison({ ...comparisonReceipt, accession_number: "0000000123-26-000003" });
+  expect(await comparison.findByRole("alert")).toHaveTextContent("different issuer or accession");
+  expect(comparison.getByRole("status")).toHaveTextContent("4 hours");
+  openComparison({ ...comparisonReceipt, edgar_accepted_at: "2026-01-07T06:30:00+08:00" });
+  expect(await comparison.findByText("All compared fields agree.")).toBeInTheDocument();
+  openComparison({ ...comparisonReceipt, edgar_accepted_at: "2026-01-07T06:30:00.000001+08:00" });
+  expect(await comparison.findByText(/times differ by 0\.000001 seconds/)).toBeInTheDocument();
+  openComparison({ ...comparisonReceipt, edgar_accepted_at: null });
+  expect(await comparison.findByText("Some fields cannot be compared.")).toBeInTheDocument();
+  expect(compared.getByRole("row", { name: /Acceptance timestamp/ })).toHaveTextContent("Missing value");
+  openComparison({ ...receipt, indexed_tickers: ["AAA"] });
+  expect(await comparison.findByText("Both receipts cite the same snapshot SHA256.")).toBeInTheDocument();
+  fireEvent.click(comparison.getByRole("button", { name: "Clear comparison" }));
+  expect(comparison.queryByRole("table")).not.toBeInTheDocument();
+  expect(panel.getByText("The receipt contains no transaction rows.")).toBeInTheDocument();
+  openComparison(comparisonReceipt);
+  await comparison.findByText(/times differ by 4 hours/);
+
   const otherAccession = "0000000123-26-000002";
   openReceipt({ ...receipt, indexed_tickers: ["AAA"], accession_number: otherAccession });
   expect(await panel.findByText(`Form 4 · ${otherAccession}`)).toBeInTheDocument();
   expect(panel.queryByText(submission.source.sha256)).not.toBeInTheDocument();
+  expect(panel.queryByText(/times differ by 4 hours/)).not.toBeInTheDocument();
   openSubmission(submission);
   expect(await panel.findByRole("alert")).toHaveTextContent("refers to a different filing");
   openReceipt({ ...receipt, indexed_tickers: ["AAA"] });
