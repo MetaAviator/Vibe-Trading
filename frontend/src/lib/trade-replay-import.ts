@@ -1,5 +1,6 @@
 import type { PriceBar } from "@/lib/api";
 import { EXIT_PERIODS, type ReplayCase } from "@/lib/trade-replay";
+import { sha256Hex } from "./sha256";
 
 const ADJUSTMENTS = ["raw", "split", "split_dividend", "split_dividend_additive"] as const;
 type Adjustment = (typeof ADJUSTMENTS)[number];
@@ -147,10 +148,8 @@ export async function readReplaySnapshot(file: File): Promise<ImportedReplayCase
   const bytes = await file.arrayBuffer();
   const sample = parseReplaySnapshot(new TextDecoder().decode(bytes));
   try {
-    const digest = await globalThis.crypto?.subtle?.digest("SHA-256", bytes);
-    if (digest) {
-      sample.snapshotSha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-    }
+    const digest = await sha256Hex(bytes);
+    if (digest) sample.snapshotSha256 = digest;
   } catch {
     // Keep replay usable on browser contexts that cannot hash a local file.
   }
