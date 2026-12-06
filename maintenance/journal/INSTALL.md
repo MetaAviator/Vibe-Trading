@@ -46,3 +46,5 @@ $env:PYTHONPATH = 'agent'
 样例通过后，可[用自己的规范化成交 CSV 生成本地报告](LOCAL_TRADES.md)。
 
 复制报告、成交 CSV 和研究 ZIP 后，可用 Python 3.12 的标准库在另一台机器复算。[独立复算步骤](SYNTHETIC_REPLAY.md#导出后独立复算)
+
+披露研究的合成试用包约 75 KB。下载解压后，可用一条 Python 命令复算两份 Form 4 索引的四小时时差。 [Form 4 索引试跑](SEC_FORM4_EVIDENCE.md#用合成样例试跑)

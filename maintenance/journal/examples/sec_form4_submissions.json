@@ -1,6 +1,7 @@
 {
   "cik": "0000000420",
   "name": "Synthetic example issuer",
+  "tickers": ["AAA"],
   "filings": {
     "recent": {
       "accessionNumber": ["0000000123-26-000002", "0000000123-26-000001"],
