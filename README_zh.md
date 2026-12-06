@@ -2,7 +2,7 @@
 
 可自托管、可独立复算的交易复盘工具。把成交证据包带到另一台机器，从报告数字追到原始成交。基于 HKUDS/Vibe-Trading。
 
-[下载约 43 KB 的样例](https://raw.githubusercontent.com/MetaAviator/Vibe-Trading/1e2c579ef20ae901a1d57b92f3e6920ec58ab572/maintenance/journal/replay-starter.zip) · [用 Python 3.12 复算 4.00 USD](https://github.com/MetaAviator/Vibe-Trading/blob/1e2c579ef20ae901a1d57b92f3e6920ec58ab572/maintenance/journal/TRY_JOURNAL_LAB.md)
+[下载约 43 KB 的样例](https://raw.githubusercontent.com/MetaAviator/Vibe-Trading/1e2c579ef20ae901a1d57b92f3e6920ec58ab572/maintenance/journal/replay-starter.zip) · [用 Python 3.12 复算 4.00 USD](https://github.com/MetaAviator/Vibe-Trading/blob/552f150ea17969cb1569bc7205f92d99c1e2a719/maintenance/journal/TRY_JOURNAL_LAB.md) · [下载 SHA256](https://github.com/MetaAviator/Vibe-Trading/blob/552f150ea17969cb1569bc7205f92d99c1e2a719/maintenance/journal/TRY_JOURNAL_LAB.md#sha256)
 
 [下载逐笔 FIFO 与离线 HTML 样例](https://raw.githubusercontent.com/MetaAviator/Vibe-Trading/1e2c579ef20ae901a1d57b92f3e6920ec58ab572/maintenance/journal/review-starter.zip) · [安装 Journal Lab](https://github.com/MetaAviator/Vibe-Trading/blob/1e2c579ef20ae901a1d57b92f3e6920ec58ab572/maintenance/journal/INSTALL.md)
 
