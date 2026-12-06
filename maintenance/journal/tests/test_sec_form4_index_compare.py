@@ -9,6 +9,7 @@ import pytest
 from maintenance.journal import sec_form4_index_compare as comparison
 
 FIXTURE = Path(__file__).resolve().parents[1] / "examples/sec_form4_submissions.json"
+OFFSET_FIXTURE = FIXTURE.with_name("sec_form4_submissions_offset.json")
 ACCESSION = "0000000123-26-000001"
 
 
@@ -75,6 +76,20 @@ def test_comparison_preserves_both_receipts_and_exact_difference(tmp_path, capsy
     assert left["first_public_at"] is right["first_public_at"] is None
     assert comparison.main(args) == 0
     assert capsys.readouterr().out == output
+
+
+def test_writes_the_same_utf8_report_without_shell_redirection(tmp_path, capsys):
+    args = _compare_args(FIXTURE, OFFSET_FIXTURE)
+    assert comparison.main(args) == 0
+    stdout = capsys.readouterr().out
+    assert json.loads(stdout)["acceptance_difference_microseconds"] == "14400000000"
+
+    destination = tmp_path / "comparison.json"
+    assert comparison.main([*args, "--output", str(destination)]) == 0
+    assert capsys.readouterr().out == ""
+    assert destination.read_bytes() == stdout.encode("utf-8")
+    assert comparison.main([*args, "--output", str(destination)]) == 2
+    assert destination.read_bytes() == stdout.encode("utf-8")
 
 
 @pytest.mark.parametrize(

@@ -60,6 +60,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--cik", required=True)
     parser.add_argument("--accession", required=True)
     parser.add_argument("--as-of", help="shared cutoff for the two retrieval records")
+    parser.add_argument(
+        "--output", type=Path, help="write the report to a new JSON file"
+    )
     for side in ("left", "right"):
         parser.add_argument(
             f"--{side}-sha256", required=True, help="recorded file hash"
@@ -85,7 +88,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         snapshots.append(receipt)
 
-    sys.stdout.write(_json_bytes(_comparison(*snapshots)).decode("utf-8"))
+    report = _json_bytes(_comparison(*snapshots))
+    if args.output is None:
+        sys.stdout.write(report.decode("utf-8"))
+    else:
+        from .review_bundle import _publish_new_file
+
+        try:
+            _publish_new_file(args.output, report)
+        except OSError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
     return 0
 
 

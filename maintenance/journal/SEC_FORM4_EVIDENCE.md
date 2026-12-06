@@ -4,6 +4,22 @@
 
 [从原始申报正文复核逐笔记录](SEC_FORM4_SUBMISSION.md)可查看表 I 与表 II 的交易字段。
 
+## 用合成样例试跑
+
+从 GitHub 下载此文档所在版本的 [源码 ZIP](https://github.com/MetaAviator/Vibe-Trading/archive/refs/heads/codex/replay-form4-transactions.zip)，解压后进入包含 `maintenance/` 的目录。以下三条命令只需 Python 3.12 标准库。Windows PowerShell 中，将每条命令开头的 `python3.12` 换成 `py -3.12`。
+
+合成标的 AAA 的[第一份索引](examples/sec_form4_submissions.json)与[第二份索引](examples/sec_form4_submissions_offset.json)记录同一申报的两个受理时间，相差四小时。命令核对随样例登记的摘要，生成对照 JSON，再打包并独立复算。
+
+```sh
+python3.12 -S -m maintenance.journal.sec_form4_index_compare maintenance/journal/examples/sec_form4_submissions.json maintenance/journal/examples/sec_form4_submissions_offset.json --cik 420 --accession 0000000123-26-000001 --left-sha256 ddde9e84c7b69e39d144a141f4a46bf0de446341e7883e4cbd4c06b991fbe58d --right-sha256 4052a6ed6186d488e92fe345a5beeb604c9d73ac6956cfddc5934b40e3873d43 --left-retrieved-at 2026-01-07T00:45:00Z --right-retrieved-at 2026-01-07T01:45:00Z --as-of 2026-01-07T01:00:00Z --output form4-demo/comparison.json
+python3.12 -S -m maintenance.journal.sec_form4_index_bundle build maintenance/journal/examples/sec_form4_submissions.json maintenance/journal/examples/sec_form4_submissions_offset.json form4-demo/comparison.json --output form4-demo/evidence.zip
+python3.12 -S -m maintenance.journal.sec_form4_index_bundle verify form4-demo/evidence.zip --expected-sha256 8875c301444338c8851336c1405d7b487e3f5bc081cba8decd8d5e0dcdc4a420
+```
+
+最后一步退出码为 0，输出的 `comparison.status` 为 `conflict`，`acceptance_difference_microseconds` 为 `"14400000000"`（四小时），表单类型、申报日和申报期均为 `match`。传递 `form4-demo/evidence.zip` 和另存的 SHA256 后，接收方在同一版本源码下只运行最后一步即可复算。重跑全流程时，可在三条命令中统一使用一个新的输出目录。
+
+## 生成单份时间收据
+
 在仓库根目录用 Python 3.12 运行下面的合成例子：
 
 ```sh
@@ -54,10 +70,10 @@ python3.12 -S -m maintenance.journal.sec_form4_index_compare index-a.json index-
   --cik 420 --accession 0000000123-26-000001 \
   --left-sha256 "$INDEX_A_SHA256" --right-sha256 "$INDEX_B_SHA256" \
   --left-retrieved-at 2026-01-07T00:45:00Z \
-  --right-retrieved-at 2026-01-07T01:45:00Z
+  --right-retrieved-at 2026-01-07T01:45:00Z --output comparison.json
 ```
 
-JSON 保留两份时间收据和各字段的 `match`、`conflict` 或 `missing` 状态。受理时间按实际时点比较，绝对差值以十进制微秒文本输出，任一侧缺值则为空。相同文件 SHA256 会标记 `same_snapshot`。成功复算的退出码为 0，字段分歧由 JSON 的 `status` 表示。原件校验失败时返回 2，标准输出无报告。
+JSON 保留两份时间收据和各字段的 `match`、`conflict` 或 `missing` 状态。受理时间按实际时点比较，绝对差值以十进制微秒文本输出，任一侧缺值则为空。相同文件 SHA256 会标记 `same_snapshot`。成功复算的退出码为 0，字段分歧由 JSON 的 `status` 表示。原件校验失败时返回 2，标准输出无报告。省略 `--output` 时直接输出 JSON。
 
 ### 移交索引对照证据包
 

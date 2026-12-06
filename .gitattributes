@@ -1,1 +1,3 @@
 maintenance/journal/examples/synthetic_stocks.csv text eol=lf
+maintenance/journal/examples/sec_form4_submissions.json text eol=lf
+maintenance/journal/examples/sec_form4_submissions_offset.json text eol=lf
