@@ -6,7 +6,15 @@
 
 ## 用合成样例试跑
 
-从 GitHub 下载此文档所在版本的 [源码 ZIP](https://github.com/MetaAviator/Vibe-Trading/archive/refs/heads/codex/replay-form4-transactions.zip)，解压后进入包含 `maintenance/` 的目录。以下三条命令只需 Python 3.12 标准库。Windows PowerShell 中，将每条命令开头的 `python3.12` 换成 `py -3.12`。
+下载 [Form 4 合成试用包（约 75 KB）](https://raw.githubusercontent.com/MetaAviator/Vibe-Trading/refs/heads/codex/replay-form4-transactions/maintenance/journal/form4-starter.zip)，解压并打开其中的 README。从解压目录运行适合你系统的一条 Python 3.12 命令，可查出四小时的受理时间差。包里已有标准库验证代码和合成证据。
+
+下载包的 SHA256 为 `cdbf890d30982185842ef39d3bc1b0e3b83d9a85d1b730f0efc4eaaecc79328e`。
+
+维护者可在仓库根目录运行 `python3.12 -S -m maintenance.journal.examples.build_form4_starter_zip form4-starter-rebuilt.zip`，再用上述 SHA256 核对重建结果。
+
+### 从合成原始索引重新打包
+
+下载对应分支的 [源码 ZIP](https://github.com/MetaAviator/Vibe-Trading/archive/refs/heads/codex/replay-form4-transactions.zip)，解压后进入包含 `maintenance/` 的目录。以下三条命令只需 Python 3.12 标准库。Windows PowerShell 中，将每条命令开头的 `python3.12` 换成 `py -3.12`。
 
 合成标的 AAA 的[第一份索引](examples/sec_form4_submissions.json)与[第二份索引](examples/sec_form4_submissions_offset.json)记录同一申报的两个受理时间，相差四小时。命令核对随样例登记的摘要，生成对照 JSON，再打包并独立复算。
 
