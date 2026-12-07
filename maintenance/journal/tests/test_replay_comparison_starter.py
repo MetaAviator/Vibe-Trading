@@ -1,0 +1,60 @@
+"""Verify the advertised sample from a clean standard-library receiver."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+import sys
+from zipfile import ZipFile
+
+import pytest
+
+from maintenance.journal.examples.build_replay_comparison_starter import build_starter
+
+
+JOURNAL = Path(__file__).resolve().parents[1]
+STARTER = JOURNAL / "replay-comparison-starter.zip"
+FIXTURES = Path("maintenance/journal/examples/replay_run_demo_inputs")
+COMMAND = [sys.executable, "-BS", "-m", "maintenance.journal.examples.replay_run_demo"]
+
+
+def test_starter_builds_exact_advertised_bytes_and_recomputes_offline(tmp_path):
+    rebuilt = tmp_path / "starter.zip"
+    build_starter(rebuilt)
+    data = rebuilt.read_bytes()
+    assert data == STARTER.read_bytes()
+    assert sha256(data).hexdigest() in (JOURNAL / "REPLAY_THESIS_EVIDENCE.md").read_text(encoding="utf-8")
+    receiver = tmp_path / "receiver"
+    with ZipFile(rebuilt) as archive:
+        assert {"README.md", "LICENSE", "NOTICE"} <= set(archive.namelist())
+        assert all(info.create_system == 3 for info in archive.infolist())
+        archive.extractall(receiver)
+    result = json.loads(subprocess.check_output(COMMAND, cwd=receiver))
+    assert result["status"] == "ok"
+    assert result["buy"] == {"execution_id": "BUY@2025-03-13", "shares": 45, "price_usd": "45.70"}
+    assert result["exit"]["execution_id"] == "SELL@2025-03-14"
+    assert result["exit"]["realized_pnl_usd"] == "38.25"
+    assert result["hold"]["marked_pnl_usd"] == "72.00"
+    assert result["hold_minus_exit_usd"] == "33.75"
+
+
+@pytest.mark.parametrize(
+    ("member", "diagnostic"),
+    [("decision.json", b"decision SHA256"), ("hold.json", b"review SHA256"), ("snapshot.json", b"snapshot SHA256")],
+)
+def test_changed_extracted_evidence_produces_no_comparison(tmp_path, member, diagnostic):
+    with ZipFile(STARTER) as archive:
+        archive.extractall(tmp_path)
+    source = tmp_path / FIXTURES / member
+    source.write_bytes(source.read_bytes() + b"\n")
+    result = subprocess.run(COMMAND, cwd=tmp_path, capture_output=True, check=False)
+    assert result.returncode == 2 and result.stdout == b""
+    assert diagnostic in result.stderr
+
+
+def test_starter_builder_preserves_existing_destination(tmp_path):
+    output = tmp_path / "starter.zip"
+    output.write_bytes(b"already here")
+    with pytest.raises(FileExistsError):
+        build_starter(output)
+    assert output.read_bytes() == b"already here"

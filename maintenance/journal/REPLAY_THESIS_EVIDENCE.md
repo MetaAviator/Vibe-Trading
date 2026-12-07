@@ -77,3 +77,15 @@ python -m maintenance.journal.research_bundle verify private-journal/research.zi
 身份收据对应研究包中的供应商记录。判断历史通过代码关联到研究包，研究数据在作出判断时是否可用依然单独显示。原始 ZIP、清单与 TICKERS 内容由离线工具核验，浏览器无需读取或上传原件。
 
 证据包含判断原文和行情来源标识，文件只保存在浏览器指定的下载位置。原始行情文件单独保存和移交。预记哈希用于核对判断字节，保存时点来自操作记录。观察日是快照中的日线行。此流程按证据记载的退出申请重放模拟交易。独立可信时间、券商成交和市场数据的权威性分别需要额外证据。
+
+## 下载合成退出对照
+
+[下载约 36 KB 的 ZIP](replay-comparison-starter.zip)，在 GitHub 文件页选择下载原件。ZIP 的 SHA256 为 `36c69db6fbfdfcb874c5f4873d69cfeccdc7af2f42189551916432b10e7c395e`。macOS / Linux 可用 `shasum -a 256 replay-comparison-starter.zip`，PowerShell 可用 `Get-FileHash replay-comparison-starter.zip -Algorithm SHA256`。
+
+核对摘要后解压，并进入含 README 的目录。只用 Python 3.12 运行。
+
+```sh
+python3.12 -BS -m maintenance.journal.examples.replay_run_demo
+```
+
+Windows 可将 `python3.12` 换成 `py -3.12`。输出 `hold_minus_exit_usd` 为 **33.75**，可用 `buy`、`exit` 和 `hold` 三项核对股数、卖出 ID、卖出价和期末估值价。ZIP 包含原始合成行情、锁定判断、两份复核和核验器。
