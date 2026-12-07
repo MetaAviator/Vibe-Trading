@@ -1,7 +1,11 @@
+import { createHash, webcrypto } from "node:crypto";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { loadReplayHistory, saveReplayHistory } from "@/lib/trade-replay-history";
-import { decide, finishReplay, newReplay, prepareReplayThesis, REPLAY_CASES, replayDecisionEvidence, replayReviewEvidence } from "@/lib/trade-replay";
+import {
+  advanceReplay, decide, finishReplay, newReplay, prepareReplayThesis, queueReplayExit,
+  REPLAY_CASES, replayDecisionEvidence, replayReviewEvidence,
+} from "@/lib/trade-replay";
 import { TradeReplay } from "../TradeReplay";
 
 vi.mock("@/components/charts/CandlestickChart", () => ({
@@ -21,6 +25,88 @@ function lock(reason: string, decision: "Go long" | "Pass") {
 }
 
 beforeEach(() => localStorage.clear());
+
+test("binds the run summary to both saved files and rejects changed results with the same digests", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  try {
+    const sample = REPLAY_CASES[0];
+    const thesis = prepareReplayThesis({ reason: "Run summary comparison", direction: "up", sessions: "2", invalidationPrice: "45" }, sample);
+    if (!thesis || typeof thesis === "string") throw new Error("invalid fixture");
+    const locked = decide(newReplay(sample), "long", thesis);
+    const first = advanceReplay(locked, sample);
+    const decisionFile = replayDecisionEvidence(locked, sample)!;
+    const reviewFile = replayReviewEvidence(advanceReplay(queueReplayExit(first), sample), sample)!;
+    const alternate = replayReviewEvidence(advanceReplay(first, sample), sample)!;
+    const sha = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
+    const { source, trade_stop: stop } = JSON.parse(decisionFile);
+    const { simulation, result, observations } = JSON.parse(reviewFile);
+    const last = observations[observations.length - 1];
+    const expected = {
+      kind: "trade_replay_run_summary", schema_version: 1,
+      evidence: {
+        decision_sha256: sha(decisionFile), review_sha256: sha(reviewFile), verifier_sha256: "b".repeat(64),
+        decision_schema_version: 3, review_schema_version: 2, producer_revision: null, review_hash_checked: true,
+      },
+      instrument: { case_id: sample.id, currency: "USD", market: null },
+      source: { ...source, snapshot_checked: false, available_at_decision: null, session_calendar_verified: false },
+      window: {
+        granularity: "daily", cutoff: thesis.cutoff, first_observation: observations[0].date,
+        last_observation: last.date, snapshot_through_cutoff: null,
+      },
+      parameters: {
+        decision: "long", direction: "up", reason: thesis.reason, sessions: 2, invalidation_cents: 4500,
+        trade_stop_usd: stop, exit_requested_on: simulation.exit_requested_on,
+      },
+      execution: {
+        initial_cash_cents: 1_000_000, risk_budget_cents: 10_000, fees_cents: 0, slippage_cents: 0,
+        entry_fill: "next_session_open", requested_exit_fill: "next_session_open",
+        stop_fill: { stop_touched_intraday: "stop_price", open_at_or_below_stop: "session_open" },
+        horizon_mark: "last_observation_close",
+      },
+      result: {
+        reference_close_cents: thesis.closeCents, horizon_close_cents: last.close_cents,
+        direction_matched: result.direction_matched, invalidated_on: result.invalidated_on,
+        price_change_percent: "3.28", simulation,
+      },
+    };
+    expect(saveReplayHistory({ id: "run-summary", savedAt: "2026-12-08T00:00:00Z", decisionFile, reviewFile })).toBe(true);
+    render(<TradeReplay />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByText("Judgment history", { exact: true }));
+    fireEvent.click(screen.getByText("Review saved", { exact: false }));
+    const title = screen.getByText("Replay run summary", { exact: true });
+    fireEvent.click(title);
+    const panel = within(title.closest("details")!);
+    const open = (value: object) => {
+      const text = JSON.stringify(value);
+      const file = Object.assign(new File([text], "summary.json"), { text: async () => text });
+      fireEvent.change(panel.getByLabelText("Open run summary JSON"), { target: { files: [file] } });
+    };
+    open(expected);
+    expect(await panel.findByRole("status")).toHaveTextContent("Matches the saved decision and review");
+    expect(panel.getByText("38.25 USD")).toBeInTheDocument();
+    expect(panel.getByText(/SELL@2025-03-14.*45.*46.55 USD/)).toBeInTheDocument();
+
+    for (const different of [
+      { ...expected, evidence: { ...expected.evidence, review_sha256: sha(alternate) } },
+      { ...expected, execution: { ...expected.execution, fees_cents: 1 } },
+      { ...expected, result: { ...expected.result, simulation: { ...simulation, pnl_cents: "7200" } } },
+    ]) {
+      open(different);
+      expect(await panel.findByRole("alert")).toHaveTextContent("does not match");
+      expect(panel.queryByText("38.25 USD")).not.toBeInTheDocument();
+    }
+    open(expected);
+    await panel.findByRole("status");
+    fireEvent.click(panel.getByRole("button", { name: "Clear run summary" }));
+    expect(panel.queryByRole("status")).not.toBeInTheDocument();
+    expect(loadReplayHistory()![0]).toMatchObject({ decisionFile, reviewFile });
+    vi.stubGlobal("crypto", {});
+    open(expected);
+    expect(await panel.findByRole("alert")).toHaveTextContent("SHA256 is unavailable");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 test("reopens distinct judgments and replaces the pending entry with its actual review", () => {
   const firstPage = render(<TradeReplay />, { wrapper: MemoryRouter });

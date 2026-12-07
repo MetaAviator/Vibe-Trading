@@ -14,6 +14,7 @@ import {
   type ReplayCase, type ReplayThesisDraft, type ReplayThesisError,
 } from "@/lib/trade-replay";
 import { useReplayCopy } from "@/lib/trade-replay-copy";
+import { readReplayRunSummary, type ReplayRunSummaryResult } from "@/lib/replay-run-summary";
 import { readReplaySnapshot, ReplayImportError, type ImportedReplayCase } from "@/lib/trade-replay-import";
 import {
   groupReplayHistoryByAsset, isReplayHistoryStorageEvent, loadReplayHistory,
@@ -36,6 +37,12 @@ function downloadEvidenceFile(kind: "decision" | "review", evidence: string) {
   link.download = `replay-thesis-${kind}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function replayCents(value: string | number) {
+  const cents = BigInt(value);
+  const digits = (cents < 0n ? -cents : cents).toString().padStart(3, "0");
+  return `${cents < 0n ? "-" : ""}${digits.slice(0, -2)}.${digits.slice(-2)} USD`;
 }
 
 export function TradeReplay() {
@@ -444,6 +451,72 @@ function Replay({ sample, imported, onHistoryChange }: {
   );
 }
 
+function ReplayRunSummaryPanel({ decisionFile, reviewFile }: { decisionFile: string; reviewFile: string }) {
+  const labels = useReplayCopy().runSummary;
+  const [result, setResult] = useState<ReplayRunSummaryResult>();
+  const revision = useRef(0);
+  async function openSummary(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    event.currentTarget.value = "";
+    const request = ++revision.current;
+    setResult(undefined);
+    const next = await readReplayRunSummary(file, decisionFile, reviewFile);
+    if (request === revision.current) setResult(next);
+  }
+
+  const summary = result?.status === "ready" ? result.summary : undefined;
+  return (
+    <details className="mt-3 min-w-0 border-t pt-3">
+      <summary className="cursor-pointer text-sm font-medium">{labels.title}</summary>
+      <p className="mt-1 text-xs text-muted-foreground">{labels.help}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="min-w-0 text-xs font-medium">
+          {labels.file}
+          <input type="file" accept=".json,application/json" onChange={openSummary}
+            className="mt-1 block max-w-full text-xs file:me-2 file:rounded-md file:border file:bg-background file:px-2 file:py-1" />
+        </label>
+        {result && <button type="button" className={control} onClick={() => { revision.current++; setResult(undefined); }}>
+          {labels.clear}
+        </button>}
+      </div>
+      {result && result.status !== "ready" && <p role="alert" className="mt-2 text-sm text-destructive">{labels.error[result.status]}</p>}
+      {summary && (
+        <>
+          <p role="status" className="mt-2 text-xs text-muted-foreground">{labels.matched}</p>
+          <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+            {[
+              [labels.window, `${summary.firstObservation} – ${summary.lastObservation}`],
+              [labels.stop, `${summary.stop} USD`],
+              [labels.exit, summary.exitRequestedOn ?? labels.none],
+              [labels.initialCash, replayCents(summary.execution.initial_cash_cents)],
+              [labels.risk, replayCents(summary.execution.risk_budget_cents)],
+              [labels.costs, `${replayCents(summary.execution.fees_cents)} / ${replayCents(summary.execution.slippage_cents)}`],
+              [labels.position, summary.sharesAtHorizon],
+              [labels.pnl, replayCents(summary.pnlCents)],
+              [labels.decision, summary.decisionSha256],
+              [labels.review, summary.reviewSha256],
+              [labels.verifier, summary.verifierSha256],
+            ].map(([label, value]) => (
+              <div className="min-w-0" key={label}>
+                <dt className="text-muted-foreground">{label}</dt><dd className="break-words font-mono">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-2 text-xs text-muted-foreground">{summary.reviewHashChecked ? labels.reviewPinned : labels.reviewUnpinned}</p>
+          {summary.fills.length > 0 && (
+            <ul className="mt-2 space-y-1 text-xs">
+              {summary.fills.map((fill) => <li className="break-words font-mono" key={fill.id}>
+                {fill.id} · {fill.shares} × {replayCents(fill.priceCents)}
+              </li>)}
+            </ul>
+          )}
+        </>
+      )}
+    </details>
+  );
+}
+
 function ReplayResearchReference({ asset }: { asset?: { key: string; caseId: string } }) {
   const copy = useReplayCopy();
   const revision = useRef(0);
@@ -682,6 +755,7 @@ function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadR
                       )}
                     </div>
                   )}
+                  {entry.reviewFile !== null && <ReplayRunSummaryPanel decisionFile={entry.decisionFile} reviewFile={entry.reviewFile} />}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button type="button" className={control} onClick={() => downloadEvidenceFile("decision", entry.decisionFile)}>{copy.downloadDecision}</button>
                     {entry.reviewFile && (

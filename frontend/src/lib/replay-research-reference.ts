@@ -47,11 +47,11 @@ export type ResearchIdentityResult =
   | { status: "ready"; receipt: ResearchIdentityReceipt }
   | { status: ResearchFileError | "noMatch" | "mismatch" };
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isDigest(value: unknown): value is string {
+export function isDigest(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 }
 
@@ -87,7 +87,7 @@ function readProvenance(value: unknown): ResearchProvenance | null {
   return { source, table, manifestSha256, extractedAt, extractionTimezone };
 }
 
-async function readResearchFile(file: File): Promise<
+export async function readResearchFile(file: File): Promise<
   { status: "ready"; data: Record<string, unknown> } | { status: ResearchFileError }
 > {
   if (file.size > FILE_LIMIT) return { status: "tooLarge" };
