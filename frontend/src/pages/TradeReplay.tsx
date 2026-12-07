@@ -4,9 +4,9 @@ import { Link } from "react-router";
 import { CandlestickChart } from "@/components/charts/CandlestickChart";
 import type { TradeMarker } from "@/lib/api";
 import {
-  compareReplayForm4Indexes, readReplayForm4Receipt, readReplayForm4Submission, readReplayResearchIdentity, readReplayResearchReference,
-  verifyReplayForm4Original, type Form4OriginalStatus, type Form4Receipt, type Form4ReferenceResult,
-  type Form4Submission, type Form4SubmissionResult,
+  compareReplayForm4Indexes, readReplayForm4AsOfSubmission, readReplayForm4Receipt, readReplayForm4Submission,
+  readReplayResearchIdentity, readReplayResearchReference, verifyReplayForm4Original, type Form4AsOfSubmissionResult,
+  type Form4OriginalStatus, type Form4Receipt, type Form4ReferenceResult, type Form4Submission,
   type ResearchIdentityReceipt, type ResearchIdentityResult, type ResearchReferenceResult,
 } from "@/lib/replay-research-reference";
 import {
@@ -625,11 +625,22 @@ function ReplayForm4Transactions({ reference }: { reference: Form4Receipt }) {
   const labels = copy.form4.submission;
   const unknown = copy.researchReferenceNotRecorded;
   const revision = useRef(0);
+  const [mode, setMode] = useState<"archive" | "cutoff">("archive");
+  const [cutoff, setCutoff] = useState("");
   const [submission, setSubmission] = useState<Form4Submission>();
-  const [error, setError] = useState<Exclude<Form4SubmissionResult["status"], "ready">>();
+  const [error, setError] = useState<Exclude<Form4AsOfSubmissionResult["status"], "ready" | "excluded">>();
+  const [excluded, setExcluded] = useState<Extract<Form4AsOfSubmissionResult, { status: "excluded" }>["reason"]>();
   const [page, setPage] = useState(0);
+  const atCutoff = mode === "cutoff";
   const start = page * FORM4_PAGE_SIZE;
   const total = submission?.transactions.length ?? 0;
+
+  function clearSubmission() {
+    revision.current++;
+    setSubmission(undefined);
+    setError(undefined);
+    setExcluded(undefined);
+  }
 
   async function openSubmission(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -637,11 +648,19 @@ function ReplayForm4Transactions({ reference }: { reference: Form4Receipt }) {
     event.currentTarget.value = "";
     const request = ++revision.current;
     setError(undefined);
-    const result = await readReplayForm4Submission(file, reference);
+    if (atCutoff) {
+      setSubmission(undefined);
+      setExcluded(undefined);
+    }
+    const result = atCutoff
+      ? await readReplayForm4AsOfSubmission(file, reference, cutoff)
+      : await readReplayForm4Submission(file, reference);
     if (request !== revision.current) return;
     if (result.status === "ready") {
       setPage(0);
       setSubmission(result.submission);
+    } else if (result.status === "excluded") {
+      setExcluded(result.reason);
     } else {
       setError(result.status);
     }
@@ -650,25 +669,50 @@ function ReplayForm4Transactions({ reference }: { reference: Form4Receipt }) {
   return (
     <section className="mt-3 min-w-0 border-t pt-3">
       <h4 id="replay-form4-transactions-title" className="text-sm font-medium">{labels.title}</h4>
-      <p id="replay-form4-transactions-help" className="mt-1 text-xs text-muted-foreground">{labels.help}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <label className="min-w-0 text-xs font-medium">
+          {labels.view}
+          <select value={mode} className={`${control} mt-1 block`} onChange={(event) => {
+            clearSubmission();
+            setMode(event.currentTarget.value === "cutoff" ? "cutoff" : "archive");
+          }}>
+            <option value="archive">{labels.archive}</option>
+            <option value="cutoff">{labels.asOf.title}</option>
+          </select>
+        </label>
+        {atCutoff && (
+          <label className="min-w-0 text-xs font-medium">
+            {labels.asOf.cutoff}
+            <input value={cutoff} placeholder="2026-01-07T08:45:00+08:00" spellCheck={false}
+              className={`${control} mt-1 block max-w-full font-mono`} onChange={(event) => {
+                clearSubmission();
+                setCutoff(event.currentTarget.value);
+              }} />
+          </label>
+        )}
+      </div>
+      <p id="replay-form4-transactions-help" className="mt-1 text-xs text-muted-foreground">
+        {atCutoff ? labels.asOf.help : labels.help}
+      </p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <label className="min-w-0 text-xs font-medium">
-          {labels.file}
+          {atCutoff ? labels.asOf.file : labels.file}
           <input type="file" accept=".json,application/json" aria-describedby="replay-form4-transactions-help"
             onChange={openSubmission}
             className="mt-1 block max-w-full text-xs file:me-2 file:rounded-md file:border file:bg-background file:px-2 file:py-1" />
         </label>
-        {submission && (
-          <button type="button" className={control} onClick={() => {
-            revision.current++;
-            setSubmission(undefined);
-            setError(undefined);
-          }}>{labels.clear}</button>
+        {(submission || excluded) && (
+          <button type="button" className={control} onClick={clearSubmission}>{labels.clear}</button>
         )}
       </div>
-      {error && <p role="alert" className="mt-2 text-sm text-destructive">{labels.error[error]}</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-destructive">
+        {error === "invalidCutoff" || error === "cutoffMismatch" || (atCutoff && error === "invalid")
+          ? labels.asOf.error[error] : labels.error[error]}
+      </p>}
+      {excluded && <p role="status" className="mt-2 text-xs text-muted-foreground">{labels.asOf.excluded[excluded]}</p>}
       {submission && (
         <>
+          {atCutoff && <p role="status" className="mt-2 text-xs text-muted-foreground">{labels.asOf.available}</p>}
           <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
             {[
               [labels.ticker, submission.ticker ?? unknown],

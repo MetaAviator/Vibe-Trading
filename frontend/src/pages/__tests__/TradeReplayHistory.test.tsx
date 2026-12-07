@@ -379,6 +379,56 @@ test("shows a Form 4 receipt for an indexed ticker and checks its cutoff without
   openComparison(comparisonReceipt);
   await comparison.findByText(/times differ by 4 hours/);
 
+  const mode = panel.getByLabelText("Transaction view");
+  fireEvent.change(mode, { target: { value: "cutoff" } });
+  const cutoffInput = panel.getByLabelText("Research cutoff (with UTC offset)");
+  const changeCutoff = (value: string) => fireEvent.change(cutoffInput, { target: { value } });
+  const openCutoff = (value: object) => openReceipt(value, "Open Form 4 cutoff evidence");
+  const exactCutoff = "2026-01-07T10:00:00+08:00";
+  const clipped = {
+    schema_version: 1, kind: "sec_form4_as_of", as_of: exactCutoff, status: "available_from_capture",
+    evidence: { ...submission, as_of: submission.retrieved_at },
+  };
+  const transactionTable = () => panel.queryByRole("table", { name: "Reported transactions" });
+  changeCutoff(exactCutoff);
+  openCutoff(clipped);
+  expect(await panel.findByText("Only transactions in this cutoff receipt are shown.")).toBeInTheDocument();
+  expect(transactionTable()).toHaveTextContent("F1");
+  expect(transactionTable()).toHaveTextContent("F3");
+
+  openCutoff({ ...clipped, evidence: { ...clipped.evidence, retrieved_at: "2026-01-07T02:00:00.000001Z" } });
+  expect(transactionTable()).not.toBeInTheDocument();
+  expect(await panel.findByRole("alert")).toHaveTextContent("valid Form 4 cutoff evidence");
+  openCutoff({ ...clipped, evidence: { ...clipped.evidence, as_of: submission.as_of } });
+  expect(await panel.findByRole("alert")).toHaveTextContent("valid Form 4 cutoff evidence");
+  openCutoff({ ...clipped, evidence: { ...clipped.evidence, issuer_cik: "0000000421" } });
+  expect(await panel.findByRole("alert")).toHaveTextContent("different filing");
+  openCutoff(submission);
+  expect(await panel.findByRole("alert")).toHaveTextContent("valid Form 4 cutoff evidence");
+
+  openCutoff(clipped);
+  await panel.findByText("Only transactions in this cutoff receipt are shown.");
+  const early = "2026-01-07T09:59:59.999999+08:00";
+  changeCutoff(early);
+  expect(transactionTable()).not.toBeInTheDocument();
+  openCutoff(clipped);
+  expect(await panel.findByRole("alert")).toHaveTextContent("different cutoff");
+  for (const [status, message] of [
+    ["retrieved_after_cutoff", "The source was obtained after the cutoff."],
+    ["retrieval_time_unknown", "The source retrieval time was not recorded."],
+    ["source_digest_unknown", "The source SHA256 was not recorded in advance."],
+  ]) {
+    openCutoff({ ...clipped, as_of: early, status, evidence: null });
+    expect(await panel.findByText(message)).toBeInTheDocument();
+    expect(transactionTable()).not.toBeInTheDocument();
+    expect(panel.queryByText(sourceSha256)).not.toBeInTheDocument();
+  }
+  openCutoff({ ...clipped, as_of: early, status: "retrieved_after_cutoff" });
+  expect(await panel.findByRole("alert")).toHaveTextContent("valid Form 4 cutoff evidence");
+  fireEvent.change(mode, { target: { value: "archive" } });
+  openSubmission(submission);
+  expect(await panel.findByRole("table", { name: "Reported transactions" })).toHaveTextContent("F3");
+
   const otherAccession = "0000000123-26-000002";
   openReceipt({ ...receipt, indexed_tickers: ["AAA"], accession_number: otherAccession });
   expect(await panel.findByText(`Form 4 · ${otherAccession}`)).toBeInTheDocument();

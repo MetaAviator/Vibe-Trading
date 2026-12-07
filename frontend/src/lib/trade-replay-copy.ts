@@ -167,9 +167,28 @@ const en = {
     },
     submission: {
       title: "Reported transactions",
+      view: "Transaction view",
+      archive: "Archive review",
       file: "Open Form 4 transaction receipt",
       help: "Open the local JSON receipt for the same filing. Use the original text and its SHA256 to verify the rows independently.",
       clear: "Clear transaction receipt",
+      asOf: {
+        title: "Cutoff evidence",
+        cutoff: "Research cutoff (with UTC offset)",
+        help: "Enter the cutoff for this review. Open the cutoff JSON for the same filing and instant. The SEC index identifies the filing.",
+        file: "Open Form 4 cutoff evidence",
+        available: "Only transactions in this cutoff receipt are shown.",
+        error: {
+          invalid: "Choose valid Form 4 cutoff evidence in JSON.",
+          invalidCutoff: "Enter a research cutoff with a known UTC offset.",
+          cutoffMismatch: "This evidence was prepared for a different cutoff.",
+        },
+        excluded: {
+          retrieved_after_cutoff: "The source was obtained after the cutoff.",
+          retrieval_time_unknown: "The source retrieval time was not recorded.",
+          source_digest_unknown: "The source SHA256 was not recorded in advance.",
+        },
+      },
       source: "SEC complete submission text",
       sha256: "Complete submission SHA256",
       original: {
@@ -436,9 +455,28 @@ const zh: typeof en = {
     },
     submission: {
       title: "申报逐笔记录",
+      view: "逐笔查看方式",
+      archive: "事后核对",
       file: "打开 Form 4 逐笔收据",
       help: "打开同一申报的本机 JSON 收据。用原始文本及其 SHA256 可独立复核逐笔记录。",
       clear: "清除逐笔收据",
+      asOf: {
+        title: "截止证据",
+        cutoff: "研究截止时间（含 UTC 偏移）",
+        help: "输入本次复盘的截止时间，再打开同一申报、同一时刻的截止证据 JSON。SEC 索引用于配对申报。",
+        file: "打开 Form 4 截止证据",
+        available: "当前仅显示这份截止证据中的交易行。",
+        error: {
+          invalid: "请选择有效的 Form 4 截止证据 JSON。",
+          invalidCutoff: "请输入含已知 UTC 偏移的研究截止时间。",
+          cutoffMismatch: "此证据对应另一个截止时刻。",
+        },
+        excluded: {
+          retrieved_after_cutoff: "此原件在截止后才取得。",
+          retrieval_time_unknown: "此原件的取得时间未记录。",
+          source_digest_unknown: "此原件没有预先记录的 SHA256。",
+        },
+      },
       source: "SEC 完整申报文本",
       sha256: "完整申报文本 SHA256",
       original: {

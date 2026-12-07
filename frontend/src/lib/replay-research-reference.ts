@@ -102,6 +102,12 @@ export type Form4SubmissionResult =
   | { status: "ready"; submission: Form4Submission }
   | { status: ResearchFileError | "mismatch" };
 
+type Form4AsOfExclusion = "retrieved_after_cutoff" | "retrieval_time_unknown" | "source_digest_unknown";
+
+export type Form4AsOfSubmissionResult = Form4SubmissionResult
+  | { status: "excluded"; reason: Form4AsOfExclusion }
+  | { status: "invalidCutoff" | "cutoffMismatch" };
+
 export type Form4OriginalStatus = "matched" | "mismatch" | "tooLarge" | "readError" | "hashUnavailable";
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -349,13 +355,38 @@ export async function readReplayForm4Submission(
 ): Promise<Form4SubmissionResult> {
   const input = await readResearchFile(file);
   if (input.status !== "ready") return input;
+  return readForm4SubmissionData(input.data, reference);
+}
+
+export async function readReplayForm4AsOfSubmission(
+  file: File, reference: Form4Receipt, researchCutoff: string,
+): Promise<Form4AsOfSubmissionResult> {
+  const cutoffTime = offsetTimestamp(researchCutoff.trim());
+  if (cutoffTime === null) return { status: "invalidCutoff" };
+  const input = await readResearchFile(file);
+  if (input.status !== "ready") return input;
+  const { schema_version: version, kind, as_of: cutoff, status, evidence } = input.data;
+  const receiptTime = offsetTimestamp(cutoff);
+  if (version !== 1 || kind !== "sec_form4_as_of" || receiptTime === null) return { status: "invalid" };
+  if (receiptTime !== cutoffTime) return { status: "cutoffMismatch" };
+  if (status === "retrieved_after_cutoff" || status === "retrieval_time_unknown" || status === "source_digest_unknown") {
+    return evidence === null ? { status: "excluded", reason: status } : { status: "invalid" };
+  }
+  if (status !== "available_from_capture" || !isObject(evidence)
+    || offsetTimestamp(evidence.as_of) !== cutoffTime || evidence.retrieved_by_cutoff !== true) {
+    return { status: "invalid" };
+  }
+  return readForm4SubmissionData(evidence, reference);
+}
+
+function readForm4SubmissionData(data: Record<string, unknown>, reference: Form4Receipt): Form4SubmissionResult {
   const {
     schema_version: version, kind, issuer_cik: cik, accession_number: accession, form,
     period_of_report: period, filing_date: filingDate, reported_issuer_ticker: ticker,
     edgar_accepted_at_local: acceptedAtLocal, edgar_acceptance_offset: acceptanceOffset,
     first_public_at: firstPublicAt, retrieved_at: retrievedAt, retrieval_evidence: retrievalEvidence,
     as_of: cutoff, retrieved_by_cutoff: retrievedByCutoff, source, transactions,
-  } = input.data;
+  } = data;
   if (version !== 1 || kind !== "sec_form4_complete_submission") return { status: "invalid" };
   if (cik !== reference.cik || accession !== reference.accession || form !== reference.form
     || filingDate !== reference.filingDate || (reference.period !== null && period !== reference.period)) {
