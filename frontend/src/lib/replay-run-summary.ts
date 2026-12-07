@@ -12,15 +12,18 @@ const executionRules = {
   horizon_mark: "last_observation_close",
 };
 
-type RunFill = { id: string; priceCents: number; shares: number };
+type RunFill = { id: string; date: string; side: "BUY" | "SELL"; priceCents: number; shares: number };
 
 export type ReplayRunSummary = {
   decisionSha256: string;
   reviewSha256: string;
   verifierSha256: string;
   reviewHashChecked: boolean;
+  snapshotSha256: string | null;
+  observations: unknown[];
   firstObservation: string;
   lastObservation: string;
+  horizonCloseCents: number;
   stop: number;
   exitRequestedOn: string | null;
   sharesAtHorizon: number;
@@ -48,9 +51,10 @@ function integer(value: unknown): value is number {
 
 function readFill(value: unknown): RunFill | null {
   if (!isObject(value)) return null;
-  const { execution_id: id, price_cents: priceCents, shares } = value;
-  return typeof id === "string" && id !== "" && integer(priceCents) && priceCents > 0 && integer(shares) && shares > 0
-    ? { id, priceCents, shares } : null;
+  const { execution_id: id, date, side, price_cents: priceCents, shares } = value;
+  return typeof date === "string" && (side === "BUY" || side === "SELL") && id === `${side}@${date}`
+    && integer(priceCents) && priceCents > 0 && integer(shares) && shares > 0
+    ? { id, date, side, priceCents, shares } : null;
 }
 
 function changePercent(reference: number, close: number): string {
@@ -92,13 +96,15 @@ export async function readReplayRunSummary(file: File, decisionFile: string, rev
     const simulation = review.simulation;
     const { exit_requested_on: exitRequestedOn, shares_at_horizon: sharesAtHorizon, pnl_cents: pnlCents } = simulation;
     if (!isObject(first) || typeof first.date !== "string" || !isObject(last) || typeof last.date !== "string"
-      || !integer(last.close_cents) || !integer(decision.reference_close_cents) || decision.reference_close_cents <= 0
+      || !integer(last.close_cents) || last.close_cents <= 0
+      || !integer(decision.reference_close_cents) || decision.reference_close_cents <= 0
       || (exitRequestedOn !== null && typeof exitRequestedOn !== "string") || !integer(sharesAtHorizon) || sharesAtHorizon < 0
       || typeof pnlCents !== "string" || !/^-?\d+$/.test(pnlCents) || !Array.isArray(simulation.fills)) return { status: "invalid" };
     const fills = simulation.fills.map(readFill);
     if (!fills.every((fill): fill is RunFill => fill !== null)) return { status: "invalid" };
 
-    const checkedSnapshot = isDigest(decision.source.snapshot_sha256);
+    const snapshotSha256 = isDigest(decision.source.snapshot_sha256) ? decision.source.snapshot_sha256 : null;
+    const checkedSnapshot = snapshotSha256 !== null;
     const covered = window.snapshot_through_cutoff;
     if (checkedSnapshot
       ? !isObject(covered) || covered.last_date !== decision.cutoff || typeof covered.first_date !== "string"
@@ -126,11 +132,50 @@ export async function readReplayRunSummary(file: File, decisionFile: string, rev
       summary: {
         decisionSha256: evidence.decision_sha256, reviewSha256: evidence.review_sha256,
         verifierSha256: evidence.verifier_sha256, reviewHashChecked: evidence.review_hash_checked,
-        firstObservation: first.date, lastObservation: last.date, stop: decision.trade_stop,
+        snapshotSha256, observations: review.observations,
+        firstObservation: first.date, lastObservation: last.date, horizonCloseCents: last.close_cents, stop: decision.trade_stop,
         exitRequestedOn, sharesAtHorizon, pnlCents, fills, execution: executionRules,
       },
     };
   } catch {
     return { status: "invalid" };
   }
+}
+
+type RunSettlement = { kind: "sale" | "mark"; priceCents: number; date: string; executionId: string | null };
+
+function settle(run: ReplayRunSummary, entry: RunFill): RunSettlement | null {
+  const sale = run.fills[1];
+  if (sale) {
+    if (run.fills.length !== 2 || sale.side !== "SELL" || sale.shares !== entry.shares || run.sharesAtHorizon !== 0) return null;
+    return { kind: "sale", priceCents: sale.priceCents, date: sale.date, executionId: sale.id };
+  }
+  return run.sharesAtHorizon === entry.shares
+    ? { kind: "mark", priceCents: run.horizonCloseCents, date: run.lastObservation, executionId: null }
+    : null;
+}
+
+type ReplayRunComparison =
+  | { status: "ready"; shares: number; differenceCents: string; left: RunSettlement; right: RunSettlement }
+  | { status: "sameRun" | "unbound" | "differentInputs" | "sameExit" | "inconsistentFills" };
+
+export function compareReplayRunSummaries(left: ReplayRunSummary, right: ReplayRunSummary): ReplayRunComparison {
+  if (left.reviewSha256 === right.reviewSha256) return { status: "sameRun" };
+  if (left.snapshotSha256 === null || right.snapshotSha256 === null) return { status: "unbound" };
+  if (left.snapshotSha256 !== right.snapshotSha256 || left.decisionSha256 !== right.decisionSha256
+    || left.verifierSha256 !== right.verifierSha256 || !sameJson(left.observations, right.observations)
+    || !sameJson(left.execution, executionRules) || !sameJson(right.execution, executionRules)) return { status: "differentInputs" };
+  if (left.exitRequestedOn === right.exitRequestedOn) return { status: "sameExit" };
+
+  const entry = left.fills[0];
+  if (!entry || entry.side !== "BUY" || !sameJson(entry, right.fills[0])) return { status: "inconsistentFills" };
+  const leftSettlement = settle(left, entry);
+  const rightSettlement = settle(right, entry);
+  if (!leftSettlement || !rightSettlement) return { status: "inconsistentFills" };
+  const leftPnl = BigInt(entry.shares) * (BigInt(leftSettlement.priceCents) - BigInt(entry.priceCents));
+  const rightPnl = BigInt(entry.shares) * (BigInt(rightSettlement.priceCents) - BigInt(entry.priceCents));
+  if (leftPnl.toString() !== left.pnlCents || rightPnl.toString() !== right.pnlCents) return { status: "inconsistentFills" };
+  return {
+    status: "ready", shares: entry.shares, differenceCents: (rightPnl - leftPnl).toString(), left: leftSettlement, right: rightSettlement,
+  };
 }

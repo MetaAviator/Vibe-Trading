@@ -14,7 +14,9 @@ import {
   type ReplayCase, type ReplayThesisDraft, type ReplayThesisError,
 } from "@/lib/trade-replay";
 import { useReplayCopy } from "@/lib/trade-replay-copy";
-import { readReplayRunSummary, type ReplayRunSummaryResult } from "@/lib/replay-run-summary";
+import {
+  compareReplayRunSummaries, readReplayRunSummary, type ReplayRunSummary, type ReplayRunSummaryResult,
+} from "@/lib/replay-run-summary";
 import { readReplaySnapshot, ReplayImportError, type ImportedReplayCase } from "@/lib/trade-replay-import";
 import {
   groupReplayHistoryByAsset, isReplayHistoryStorageEvent, loadReplayHistory,
@@ -451,16 +453,30 @@ function Replay({ sample, imported, onHistoryChange }: {
   );
 }
 
-function ReplayRunSummaryPanel({ decisionFile, reviewFile }: { decisionFile: string; reviewFile: string }) {
-  const labels = useReplayCopy().runSummary;
+function ReplayRunSummaryPanel({ decisionFile, reviewFile, selected, canCompare, onCompare, onClear }: {
+  decisionFile: string;
+  reviewFile: string;
+  selected: boolean;
+  canCompare: boolean;
+  onCompare: (summary: ReplayRunSummary) => void;
+  onClear: () => void;
+}) {
+  const copy = useReplayCopy();
+  const labels = copy.runSummary;
   const [result, setResult] = useState<ReplayRunSummaryResult>();
   const revision = useRef(0);
+  function clearSummary() {
+    revision.current++;
+    setResult(undefined);
+    onClear();
+  }
+
   async function openSummary(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     if (!file) return;
     event.currentTarget.value = "";
-    const request = ++revision.current;
-    setResult(undefined);
+    clearSummary();
+    const request = revision.current;
     const next = await readReplayRunSummary(file, decisionFile, reviewFile);
     if (request === revision.current) setResult(next);
   }
@@ -476,8 +492,11 @@ function ReplayRunSummaryPanel({ decisionFile, reviewFile }: { decisionFile: str
           <input type="file" accept=".json,application/json" onChange={openSummary}
             className="mt-1 block max-w-full text-xs file:me-2 file:rounded-md file:border file:bg-background file:px-2 file:py-1" />
         </label>
-        {result && <button type="button" className={control} onClick={() => { revision.current++; setResult(undefined); }}>
+        {result && <button type="button" className={control} onClick={clearSummary}>
           {labels.clear}
+        </button>}
+        {summary && <button type="button" className={control} disabled={!canCompare || selected} onClick={() => onCompare(summary)}>
+          {selected ? copy.runComparison.added : copy.runComparison.add}
         </button>}
       </div>
       {result && result.status !== "ready" && <p role="alert" className="mt-2 text-sm text-destructive">{labels.error[result.status]}</p>}
@@ -514,6 +533,61 @@ function ReplayRunSummaryPanel({ decisionFile, reviewFile }: { decisionFile: str
         </>
       )}
     </details>
+  );
+}
+
+type RunSelection = { id: string; caseId: string; reviewFile: string; summary: ReplayRunSummary };
+
+function ReplayRunComparisonPanel({ runs, onRemove }: { runs: RunSelection[]; onRemove: (id: string) => void }) {
+  const copy = useReplayCopy();
+  const labels = copy.runComparison;
+  const left = runs[0]?.summary;
+  const right = runs[1]?.summary;
+  const comparison = useMemo(() => left && right ? compareReplayRunSummaries(left, right) : null, [left, right]);
+
+  return (
+    <section className="mt-3 min-w-0 rounded-lg border p-3" aria-labelledby="replay-run-comparison-title">
+      <h3 id="replay-run-comparison-title" className="text-sm font-medium">{labels.title}</h3>
+      {!comparison && <p role="status" className="mt-1 text-xs text-muted-foreground">{labels.pending}</p>}
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {runs.map(({ id, caseId, summary }, index) => {
+          const side = index === 0 ? "A" : "B";
+          const settlement = comparison?.status === "ready" ? (index === 0 ? comparison.left : comparison.right) : null;
+          return (
+            <div key={id} className="min-w-0 rounded-md border p-2">
+              <h4 className="break-words text-sm font-medium">{side} · {caseId}</h4>
+              <dl className="mt-1 space-y-1 text-xs">
+                <div><dt>{copy.runSummary.exit}</dt><dd>{summary.exitRequestedOn ?? copy.runSummary.none}</dd></div>
+                {settlement && (
+                  <>
+                    <div>
+                      <dt>{labels[settlement.kind]}</dt>
+                      <dd className="break-words font-mono">
+                        {settlement.executionId ?? settlement.date} · {replayCents(settlement.priceCents)}
+                      </dd>
+                    </div>
+                    <div><dt>{copy.runSummary.pnl}</dt><dd>{replayCents(summary.pnlCents)}</dd></div>
+                  </>
+                )}
+              </dl>
+              <button type="button" className={`${control} mt-2`} onClick={() => onRemove(id)}>{labels.remove(side)}</button>
+            </div>
+          );
+        })}
+      </div>
+      {comparison?.status === "ready" && (
+        <div className="mt-2 space-y-1 text-sm" role="status">
+          <p>{labels.difference} · <strong>{replayCents(comparison.differenceCents)}</strong></p>
+          <p className="break-words text-xs text-muted-foreground">
+            {comparison.shares} × ({replayCents(comparison.right.priceCents)} − {replayCents(comparison.left.priceCents)})
+          </p>
+          <p className="text-xs text-muted-foreground">{labels.costs}</p>
+        </div>
+      )}
+      {comparison && comparison.status !== "ready" && (
+        <p role="alert" className="mt-2 text-sm text-destructive">{labels.error[comparison.status]}</p>
+      )}
+    </section>
   );
 }
 
@@ -662,6 +736,9 @@ function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadR
   const [removeError, setRemoveError] = useState(false);
   const [assetKey, setAssetKey] = useState("");
   const [direction, setDirection] = useState<"" | "up" | "down">("");
+  const [runs, setRuns] = useState<RunSelection[]>([]);
+  const stillSaved = (run: RunSelection) => history?.some((entry) => entry.id === run.id && entry.reviewFile === run.reviewFile);
+  const comparedRuns = runs.filter(stillSaved);
   const assets = groupReplayHistoryByAsset(history ?? []);
   const selected = assets.find((asset) => asset.key === assetKey);
   const entries = selected?.entries ?? history ?? [];
@@ -670,6 +747,17 @@ function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadR
   const reviewed = entries.filter((entry) => entry.outcome).length;
   const sourceLabel = { synthetic: copy.synthetic, local_snapshot: copy.local, unknown: copy.historyUnknownSource };
 
+  function addRun(run: RunSelection) {
+    setRuns((current) => {
+      const saved = current.filter(stillSaved);
+      return saved.length < 2 && !saved.some(({ id }) => id === run.id) ? [...saved, run] : saved;
+    });
+  }
+
+  function removeRun(id: string) {
+    setRuns((current) => current.filter((item) => item.id !== id));
+  }
+
   function remove(id: string) {
     if (!window.confirm(copy.confirmRemoveHistory)) return;
     if (!removeReplayHistory(id)) {
@@ -677,6 +765,7 @@ function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadR
       return;
     }
     setRemoveError(false);
+    removeRun(id);
     onChange();
   }
 
@@ -716,6 +805,7 @@ function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadR
         </div>
       )}
       <ReplayResearchReference asset={selected?.sourceKind === "local_snapshot" ? selected : undefined} />
+      {comparedRuns.length > 0 && <ReplayRunComparisonPanel runs={comparedRuns} onRemove={removeRun} />}
       {!history ? <p className="mt-2 text-sm">{copy.historyUnavailable}</p>
         : history.length === 0 ? <p className="mt-2 text-sm">{copy.historyEmpty}</p>
         : visible.length === 0 ? <p className="mt-2 text-sm">{copy.historyNoMatches}</p>
@@ -755,7 +845,12 @@ function ReplayHistory({ history, onChange }: { history: ReturnType<typeof loadR
                       )}
                     </div>
                   )}
-                  {entry.reviewFile !== null && <ReplayRunSummaryPanel decisionFile={entry.decisionFile} reviewFile={entry.reviewFile} />}
+                  {entry.reviewFile !== null && (
+                    <ReplayRunSummaryPanel decisionFile={entry.decisionFile} reviewFile={entry.reviewFile}
+                      selected={comparedRuns.some(({ id }) => id === entry.id)} canCompare={comparedRuns.length < 2}
+                      onCompare={(summary) => addRun({ id: entry.id, caseId: entry.caseId, reviewFile: entry.reviewFile!, summary })}
+                      onClear={() => removeRun(entry.id)} />
+                  )}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button type="button" className={control} onClick={() => downloadEvidenceFile("decision", entry.decisionFile)}>{copy.downloadDecision}</button>
                     {entry.reviewFile && (
