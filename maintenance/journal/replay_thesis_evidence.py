@@ -160,7 +160,7 @@ def _cents(price: float) -> int:
     return int(integral) + int(fraction >= 0.5)
 
 
-def _verify_snapshot(data: bytes, record: dict, observations: list) -> None:
+def _verify_snapshot(data: bytes, record: dict, observations: list) -> dict:
     source = record["source"]
     _match_digest(sha256(data).hexdigest(), source["snapshot_sha256"], "snapshot")
     try:
@@ -210,6 +210,11 @@ def _verify_snapshot(data: bytes, record: dict, observations: list) -> None:
     expected = [indexed[day] for day in dates]
     if expected != observations:
         raise ValueError("observations differ from the first snapshot sessions after the cutoff")
+    return {
+        "first_date": min(indexed),
+        "last_date": cutoff,
+        "rows": sum(day <= cutoff for day in indexed),
+    }
 
 
 def _fill(side: str, day: str, price: float, shares: int, reason: str) -> dict:
@@ -274,9 +279,9 @@ def _verify_simulation(value: Any, record: dict, observations: list[dict]) -> di
 
 def verify_review(
     data: bytes, *, expected_decision_sha256: str, expected_review_sha256: str | None = None,
-    snapshot: bytes | None = None,
+    snapshot: bytes | None = None, run_summary: bool = False,
 ) -> dict:
-    """Match the locked decision bytes and independently evaluate the recorded closes."""
+    """Verify the evidence and optionally describe the independently recomputed run."""
     review_digest = sha256(data).hexdigest()
     if expected_review_sha256 is not None:
         _match_digest(review_digest, expected_review_sha256, "review")
@@ -323,15 +328,16 @@ def verify_review(
         raise ValueError("declared result does not match the observed closes")
 
     bound = "snapshot_sha256" in record["source"]
+    snapshot_history = None
     if bound:
         if snapshot is None:
             raise ValueError("the original bound snapshot is required")
-        _verify_snapshot(snapshot, record, observations)
+        snapshot_history = _verify_snapshot(snapshot, record, observations)
     elif snapshot is not None:
         raise ValueError("this decision has no bound snapshot SHA256")
     trade_result = _verify_simulation(review["simulation"], record, observations) if simulation else None
 
-    return {
+    verified = {
         "status": "ok", "decision_sha256": decision_digest, "review_sha256": review_digest,
         "review_hash_checked": expected_review_sha256 is not None,
         "case_id": record["case_id"], "source": record["source"], "reason": record["reason"],
@@ -342,17 +348,79 @@ def verify_review(
         **({"snapshot_checked": True} if bound else {}),
         **({"simulation": trade_result} if trade_result is not None else {}),
     }
+    if run_summary:
+        return _run_summary(verified, record, review, snapshot_history)
+    return verified
+
+
+def _run_summary(verified: dict, record: dict, review: dict, snapshot_history: dict | None) -> dict:
+    simulation = verified.get("simulation")
+    execution = None
+    if simulation is not None:
+        execution = {
+            "initial_cash_cents": _REPLAY_CASH_CENTS,
+            "risk_budget_cents": _REPLAY_RISK_CENTS,
+            "fees_cents": 0,
+            "slippage_cents": 0,
+            "entry_fill": "next_session_open",
+            "requested_exit_fill": "next_session_open",
+            "stop_fill": {"open_at_or_below_stop": "session_open", "stop_touched_intraday": "stop_price"},
+            "horizon_mark": "last_observation_close",
+        }
+    return {
+        "schema_version": 1,
+        "kind": "trade_replay_run_summary",
+        "evidence": {
+            "decision_sha256": verified["decision_sha256"],
+            "review_sha256": verified["review_sha256"],
+            "review_hash_checked": verified["review_hash_checked"],
+            "decision_schema_version": record["schema_version"],
+            "review_schema_version": review["schema_version"],
+            "verifier_sha256": sha256(Path(__file__).read_bytes()).hexdigest(),
+            "producer_revision": None,
+        },
+        "instrument": {"case_id": record["case_id"], "currency": record["currency"], "market": None},
+        "source": {
+            **record["source"],
+            "snapshot_checked": snapshot_history is not None,
+            "available_at_decision": None,
+            "session_calendar_verified": False,
+        },
+        "window": {
+            "granularity": "daily",
+            "cutoff": record["cutoff"],
+            "snapshot_through_cutoff": snapshot_history,
+            "first_observation": review["observations"][0]["date"],
+            "last_observation": verified["date"],
+        },
+        "parameters": {
+            "decision": record["decision"], "direction": record["direction"], "reason": record["reason"],
+            "sessions": record["sessions"], "invalidation_cents": record["invalidation_cents"],
+            "trade_stop_usd": record.get("trade_stop"),
+            "exit_requested_on": simulation["exit_requested_on"] if simulation is not None else None,
+        },
+        "execution": execution,
+        "result": {
+            "reference_close_cents": verified["reference_close_cents"],
+            "horizon_close_cents": verified["close_cents"],
+            "price_change_percent": verified["price_change_percent"],
+            "direction_matched": verified["direction_matched"],
+            "invalidated_on": verified["invalidated_on"],
+            "simulation": simulation,
+        },
+    }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("fingerprint").add_argument("file", type=Path)
-    verify = commands.add_parser("verify")
-    verify.add_argument("file", type=Path)
-    verify.add_argument("--expected-decision-sha256", required=True)
-    verify.add_argument("--expected-review-sha256")
-    verify.add_argument("--snapshot", type=Path, help="Original OHLCV JSON file for a decision with a bound snapshot")
+    for command in ("verify", "summarize"):
+        evidence = commands.add_parser(command)
+        evidence.add_argument("file", type=Path)
+        evidence.add_argument("--expected-decision-sha256", required=True)
+        evidence.add_argument("--expected-review-sha256")
+        evidence.add_argument("--snapshot", type=Path, help="Original OHLCV JSON for a decision with a bound snapshot")
     args = parser.parse_args()
     try:
         with args.file.expanduser().open("rb") as file:
@@ -364,11 +432,16 @@ def main() -> int:
         else:
             result = verify_review(data, expected_decision_sha256=args.expected_decision_sha256,
                                    expected_review_sha256=args.expected_review_sha256,
-                                   snapshot=args.snapshot.expanduser().read_bytes() if args.snapshot else None)
+                                   snapshot=args.snapshot.expanduser().read_bytes() if args.snapshot else None,
+                                   run_summary=args.command == "summarize")
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    print(json.dumps(result, indent=2))
+    output = json.dumps(result, indent=2)
+    if args.command == "summarize":
+        sys.stdout.buffer.write((output + "\n").encode("utf-8"))
+    else:
+        print(output)
     return 0
 
 

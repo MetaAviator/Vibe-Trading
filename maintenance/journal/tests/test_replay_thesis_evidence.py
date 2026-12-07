@@ -1,5 +1,9 @@
 import json
 from hashlib import sha256
+from pathlib import Path
+import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -230,3 +234,72 @@ def test_simulation_uses_original_snapshot_open_and_low(simulated_receipt):
     review["observations"][0]["low"] = 45
     with pytest.raises(ValueError, match="snapshot sessions"):
         verify_review(_encode(review), expected_decision_sha256=digest, snapshot=raw)
+
+
+def test_run_summary_is_portable_and_keeps_costs_and_fills(simulated_receipt, tmp_path):
+    review, digest = simulated_receipt
+    module = Path(__file__).resolve().parents[1] / "replay_thesis_evidence.py"
+    local = tmp_path / module.name
+    shutil.copyfile(module, local)
+    source = tmp_path / "review.json"
+    source.write_bytes(_encode(review))
+    args = [
+        sys.executable, "-BS", str(local), "summarize", str(source),
+        "--expected-decision-sha256", digest,
+        "--expected-review-sha256", sha256(source.read_bytes()).hexdigest(),
+    ]
+    run = subprocess.run(args, cwd=tmp_path, capture_output=True, check=True)
+    result = json.loads(run.stdout)
+    assert result["schema_version"] == 1 and result["kind"] == "trade_replay_run_summary"
+    assert result["evidence"]["verifier_sha256"] == sha256(local.read_bytes()).hexdigest()
+    assert result["evidence"]["decision_sha256"] == digest
+    assert result["evidence"]["review_hash_checked"] is True
+    assert result["instrument"] == {"case_id": "DEMO-A", "currency": "USD", "market": None}
+    assert result["window"]["cutoff"] == "2025-03-12"
+    assert result["window"]["first_observation"] == "2025-03-13"
+    assert result["window"]["last_observation"] == "2025-03-14"
+    assert result["window"]["snapshot_through_cutoff"] is None
+    assert result["execution"]["initial_cash_cents"] == 1_000_000
+    assert result["execution"]["risk_budget_cents"] == 10_000
+    assert result["execution"]["fees_cents"] == result["execution"]["slippage_cents"] == 0
+    assert result["parameters"]["trade_stop_usd"] == 43.5
+    assert result["parameters"]["exit_requested_on"] == "2025-03-13"
+    assert result["result"]["simulation"]["fills"] == review["simulation"]["fills"]
+    assert result["result"]["simulation"]["pnl_cents"] == "3825"
+
+    unverified = subprocess.run([*args[:-1], "0" * 64], cwd=tmp_path, capture_output=True, check=False)
+    assert unverified.returncode == 2 and unverified.stdout == b""
+    assert b"review SHA256" in unverified.stderr
+
+
+def test_run_summary_covers_bound_older_evidence_without_a_simulation(bound_receipt):
+    review, digest, raw = bound_receipt
+    result = verify_review(_encode(review), expected_decision_sha256=digest, snapshot=raw, run_summary=True)
+    assert result["source"]["snapshot_sha256"] == sha256(raw).hexdigest()
+    assert result["source"]["snapshot_checked"] is True and result["source"]["available_at_decision"] is None
+    assert result["window"]["snapshot_through_cutoff"] == {
+        "first_date": "2025-03-11", "last_date": "2025-03-12", "rows": 2,
+    }
+    assert result["execution"] is None
+    assert result["result"]["simulation"] is None
+    assert result["evidence"]["decision_schema_version"] == 2
+    assert result["evidence"]["review_schema_version"] == 1
+
+
+def test_run_summary_explains_manual_exit_versus_open_position(simulated_receipt):
+    review, digest = simulated_receipt
+    exited = verify_review(_encode(review), expected_decision_sha256=digest, run_summary=True)
+    review["simulation"].update(exit_requested_on=None, shares_at_horizon=45, pnl_cents="7200")
+    review["simulation"]["fills"].pop()
+    held = verify_review(_encode(review), expected_decision_sha256=digest, run_summary=True)
+    assert exited["source"] == held["source"]
+    assert exited["window"] == held["window"]
+    assert exited["execution"] == held["execution"]
+    assert exited["evidence"]["decision_sha256"] == held["evidence"]["decision_sha256"]
+    assert {key for key in held["parameters"] if held["parameters"][key] != exited["parameters"][key]} == {
+        "exit_requested_on",
+    }
+    assert exited["result"]["simulation"]["pnl_cents"] == "3825"
+    assert held["result"]["simulation"]["pnl_cents"] == "7200"
+    assert held["result"]["simulation"]["shares_at_horizon"] == 45
+    assert exited["result"]["simulation"]["fills"][-1]["execution_id"] == "SELL@2025-03-14"
