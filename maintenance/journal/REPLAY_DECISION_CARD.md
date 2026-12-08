@@ -39,3 +39,16 @@ python3.12 -BS -m maintenance.journal.replay_decision_card review card.json revi
 从 [固定退出对照样例](https://raw.githubusercontent.com/MetaAviator/Vibe-Trading/8c2baca58c29482296425c84e640ca18fdf00328/maintenance/journal/replay-comparison-starter.zip) 解压取得 `maintenance/journal/examples/replay_run_demo_inputs/`。在支持决定卡的源码检出中，让上面的命令指向该目录下的 `decision.json`、`snapshot.json` 和需要核对的复核文件。可填写一条合成笔记，日期未知就保留 `null`。
 
 用同一张卡复核两份原始记录。第一日收盘等于 45.00 USD，且仍有持仓。对 `manual.json`，预期为 `followed` 与已实现 38.25 USD。对 `hold.json`，预期为 `deviated` 与期末估值 72.00 USD。选下一组未揭晓的案例做实际练习，然后核对自己的执行情况。
+
+## 未揭晓案例的独立试用
+
+1. 下载[事前包](decision-card-practice-starter.zip)并解压。开始计时，照包内 README 填写卡片，在本机生成并单独记录 `card_sha256`。主持者可在接到摘要后再给揭晓包。
+2. 下载[配套揭晓包](decision-card-practice-reveal.zip)，保持 ZIP 原样。照 README 运行。命令校验卡片摘要和揭晓包摘要。第一日收盘及持仓显示后，选择 `exit` 或 `hold` 才会显示复核结果。
+3. 说明首日是否触发条件、你的行为是否符合规则，以及盈亏为已实现或估值。记录完成时间、是否获得协助，以及选择前是否已看过完整行情。试用记录可以只保留这些观察。
+
+事前包只含锁定判断、空白卡片、文档及 Python 3.12 标准库脚本。揭晓包可在事前包之外由主持者保管。自助练习靠参与者按顺序打开文件，选择和摘要的可信时间由外部记录支持。
+
+### 下载校验
+
+- 事前包为 37,527 字节，SHA256 为 `d95bfdb43e8e65c61a862e3708c00da20e40b6329e8e26d4139454753c265fd1`。
+- 揭晓包为 4,269 字节，SHA256 为 `dcf2891e028d3ca439dcfcea149a64c06ab759c75cd9e6e491562c587808affc`。
