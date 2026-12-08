@@ -37,6 +37,17 @@ def test_starter_builds_exact_advertised_bytes_and_recomputes_offline(tmp_path):
     assert result["hold"]["marked_pnl_usd"] == "72.00"
     assert result["hold_minus_exit_usd"] == "33.75"
 
+    for name, pnl, shares in (("manual", "3825", 0), ("hold", "7200", 45)):
+        raw_summary = subprocess.check_output([*COMMAND, "--summary", name], cwd=receiver)
+        summary = json.loads(raw_summary.decode("utf-8"))
+        assert summary["source"]["snapshot_sha256"] == result["snapshot_sha256"]
+        assert summary["source"]["snapshot_checked"] is True
+        assert summary["evidence"]["decision_sha256"] == result["decision_sha256"]
+        assert summary["evidence"]["review_sha256"] == sha256((receiver / FIXTURES / f"{name}.json").read_bytes()).hexdigest()
+        assert summary["evidence"]["review_hash_checked"] is True
+        assert summary["result"]["simulation"]["pnl_cents"] == pnl
+        assert summary["result"]["simulation"]["shares_at_horizon"] == shares
+
 
 @pytest.mark.parametrize(
     ("member", "diagnostic"),
@@ -47,9 +58,10 @@ def test_changed_extracted_evidence_produces_no_comparison(tmp_path, member, dia
         archive.extractall(tmp_path)
     source = tmp_path / FIXTURES / member
     source.write_bytes(source.read_bytes() + b"\n")
-    result = subprocess.run(COMMAND, cwd=tmp_path, capture_output=True, check=False)
-    assert result.returncode == 2 and result.stdout == b""
-    assert diagnostic in result.stderr
+    for flags in ([], ["--summary", "manual"], ["--summary", "hold"]):
+        result = subprocess.run([*COMMAND, *flags], cwd=tmp_path, capture_output=True, check=False)
+        assert result.returncode == 2 and result.stdout == b""
+        assert diagnostic in result.stderr
 
 
 def test_starter_builder_preserves_existing_destination(tmp_path):

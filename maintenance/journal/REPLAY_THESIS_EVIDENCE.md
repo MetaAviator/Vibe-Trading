@@ -80,7 +80,7 @@ python -m maintenance.journal.research_bundle verify private-journal/research.zi
 
 ## 下载合成退出对照
 
-[下载约 36 KB 的 ZIP](replay-comparison-starter.zip)，在 GitHub 文件页选择下载原件。ZIP 的 SHA256 为 `36c69db6fbfdfcb874c5f4873d69cfeccdc7af2f42189551916432b10e7c395e`。macOS / Linux 可用 `shasum -a 256 replay-comparison-starter.zip`，PowerShell 可用 `Get-FileHash replay-comparison-starter.zip -Algorithm SHA256`。
+[下载约 38 KB 的 ZIP](replay-comparison-starter.zip)，在 GitHub 文件页选择下载原件。ZIP 的 SHA256 为 `e5668e1444bfd05f1dbd4cceffbea4c88d156e25b12e7602d7efd570309413b5`。macOS / Linux 可用 `shasum -a 256 replay-comparison-starter.zip`，PowerShell 可用 `Get-FileHash replay-comparison-starter.zip -Algorithm SHA256`。
 
 核对摘要后解压，并进入含 README 的目录。只用 Python 3.12 运行。
 
@@ -89,3 +89,12 @@ python3.12 -BS -m maintenance.journal.examples.replay_run_demo
 ```
 
 Windows 可将 `python3.12` 换成 `py -3.12`。输出 `hold_minus_exit_usd` 为 **33.75**，可用 `buy`、`exit` 和 `hold` 三项核对股数、卖出 ID、卖出价和期末估值价。ZIP 包含原始合成行情、锁定判断、两份复核和核验器。
+
+同一个试用包也能直接生成供 Web 核对的两份摘要。
+
+```sh
+python3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary manual > manual-summary.json
+python3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary hold > hold-summary.json
+```
+
+两条命令会核对合成原始行情、锁定判断和两份复核，再将选中的摘要以 UTF-8 JSON 输出。Web 操作步骤及 Windows 命令见 ZIP 内的 README。需要支持运行摘要和退出对照的 Web 构建。

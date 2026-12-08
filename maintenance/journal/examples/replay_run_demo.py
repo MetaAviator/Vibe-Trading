@@ -1,5 +1,6 @@
-"""Recompute two outcomes from one frozen synthetic daily replay."""
+"""Recompute two outcomes and optionally export either verified run summary."""
 
+import argparse
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -21,12 +22,12 @@ def _dollars(cents: int) -> str:
     return format(Decimal(cents) / 100, ".2f")
 
 
-def compare_demo() -> dict:
+def _verified_demo_runs() -> dict:
     if sha256((INPUTS / "decision.json").read_bytes()).hexdigest() != DECISION_SHA256:
         raise ValueError("decision SHA256 does not match the frozen example")
     snapshot = (INPUTS / "snapshot.json").read_bytes()
-    manual, hold = (
-        verify_review(
+    return {
+        name: verify_review(
             (INPUTS / f"{name}.json").read_bytes(),
             expected_decision_sha256=DECISION_SHA256,
             expected_review_sha256=digest,
@@ -34,7 +35,12 @@ def compare_demo() -> dict:
             run_summary=True,
         )
         for name, digest in REVIEWS.items()
-    )
+    }
+
+
+def compare_demo() -> dict:
+    runs = _verified_demo_runs()
+    manual, hold = runs["manual"], runs["hold"]
     changed = {
         name for name, value in manual["parameters"].items() if value != hold["parameters"][name]
     }
@@ -74,8 +80,11 @@ def compare_demo() -> dict:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--summary", choices=REVIEWS, help="emit the selected run summary as UTF-8 JSON")
+    args = parser.parse_args()
     try:
-        result = compare_demo()
+        result = _verified_demo_runs()[args.summary] if args.summary else compare_demo()
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

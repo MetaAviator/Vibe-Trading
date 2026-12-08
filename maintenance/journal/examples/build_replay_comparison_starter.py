@@ -37,6 +37,36 @@ Expect a 33.75 USD difference with zero simulated fees and slippage. All data is
 
 原始行情、锁定判断和两份复核在 maintenance/journal/examples/replay_run_demo_inputs/。
 The same folder contains the original bars, locked decision and both reviews.
+
+## 在 Web 核对 / Check the runs in the Web app
+
+可在解压目录生成供判断历史打开的两份 JSON。
+Generate the two JSON files for Judgment history from the extracted folder.
+
+macOS / Linux
+
+    python3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary manual > manual-summary.json
+    python3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary hold > hold-summary.json
+
+Windows PowerShell
+
+    cmd /c "py -3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary manual > manual-summary.json"
+    cmd /c "py -3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary hold > hold-summary.json"
+
+在支持运行摘要与退出对照的 Rix Journal Lab Web 中，导入上述目录的 snapshot.json。
+In a Rix Journal Lab Web build with run summaries and exit comparison, import snapshot.json from that folder.
+
+两轮均填写判断理由 Synthetic replay comparison、方向上涨、观察交易日数 2 和失效价 45.00 USD。
+For both runs, set the reason to Synthetic replay comparison, direction to up, observation sessions to 2 and invalidation to 45.00 USD.
+
+1. 模拟做多，推进一天，下单退出，再推进一天，保存复核到历史。
+   Go long, advance one session, queue exit, advance one more session and save the review to history.
+2. 重新开始并填写相同判断，模拟做多，推进两天，保存复核到历史。
+   Restart, enter the same thesis, go long, advance two sessions and save the review to history.
+3. 在判断历史打开两条复核的运行摘要。将 manual-summary.json 导入有 SELL@2025-03-14 的条目，
+   将 hold-summary.json 导入持仓条目。按提前退出、持有的顺序加入对照，核对 33.75 USD。
+   In Judgment history, open Replay run summary for both runs. Import manual-summary.json into the
+   entry with SELL@2025-03-14 and hold-summary.json into the held run. Add them in that order and check 33.75 USD.
 """
 
 
