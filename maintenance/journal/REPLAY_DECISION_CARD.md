@@ -52,3 +52,12 @@ python3.12 -BS -m maintenance.journal.replay_decision_card review card.json revi
 
 - 事前包为 37,527 字节，SHA256 为 `d95bfdb43e8e65c61a862e3708c00da20e40b6329e8e26d4139454753c265fd1`。
 - 揭晓包为 4,269 字节，SHA256 为 `dcf2891e028d3ca439dcfcea149a64c06ab759c75cd9e6e491562c587808affc`。
+
+### 第二组迁移练习
+
+完成第一组后，用同一条规则判断第二个未揭晓案例。先给[第二组事前包](decision-card-practice-transfer-starter.zip)，用单独解压目录保存新卡，记录新摘要后再给[第二组揭晓包](decision-card-practice-transfer-reveal.zip)。两组的摘要和文件各自绑定。
+
+每组分别记录完成时间、是否获得协助，以及触发、遵守和盈亏口径的解释。迁移表现要看能否用新案例当时可见的证据说清自己的选择。主持者可先保管两组揭晓包。
+
+- 第二组事前包为 37,727 字节，SHA256 为 `e40058ecb6e2f57a19f129cd5c67b71f9bb4558bdf8a0e9504b2f9bdca2ab708`。
+- 第二组揭晓包为 4,331 字节，SHA256 为 `859e3bd2a5c6c7495a5ca51cb19d0ac97997abb6dd4a6007ed7f673c7da5b75e`。
