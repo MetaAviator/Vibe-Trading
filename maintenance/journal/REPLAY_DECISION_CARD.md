@@ -1,0 +1,41 @@
+# 下一次决定卡
+
+在新的日线回放揭晓之前记录一条练习规则。事后复核是否触发、是否按计划提交退出申请，以及模拟盈亏的计算。此流程在本机用 Python 3.12 标准库运行。
+
+## 揭晓前记录
+
+1. 在 Web 导入有权使用的 USD 日线快照。在交易回放选「记录判断」，选择预期上涨，设定失效价和至少两个观察交易日，锁定模拟做多判断。下载判断文件，并保存原始快照。失效价和观察长度由该判断固定。
+2. 从项目根目录生成一份卡片，把 `source.reference` 改成自己看过的文章链接或本地笔记名称，把 `source.takeaway` 改成想验证的理解。`source.seen_on` 记录实际看到的日期，完整日期未知时填 `null`。
+
+```sh
+python3.12 -BS -m maintenance.journal.replay_decision_card template decision.json > card.json
+python3.12 -BS -m maintenance.journal.replay_decision_card fingerprint card.json decision.json
+```
+
+单独记录输出的 `card_sha256`，随后保留卡片原始字节。此摘要绑定卡片和原判断。交给他人核对时，通过单独渠道提供预记摘要。摘要和日期分别记录文件身份和用户填写的日期。来源实际可见时间须由独立证据支持。同日来源归为 `same_day_unverified`，晚于判断日期的来源被拒绝。
+
+首版规则为 `exit_on_first_close_invalidation`。首个观察日收盘小于或等于判断失效价且仍持仓时，排队在下一日开盘退出。首日未触发时，沿用原止损，保持至观察期末或由原止损退出。复核评估的是提交退出申请的行为，模拟成交依原有规则复算。
+
+## 回放后复核
+
+在观察期末下载复核文件。使用原始快照和事前单独记录的卡片摘要。
+
+```sh
+python3.12 -BS -m maintenance.journal.replay_decision_card review card.json review.json \
+  --snapshot snapshot.json --expected-card-sha256 '<预记卡片 SHA256>'
+```
+
+如已通过独立渠道记录复核文件摘要，可加 `--expected-review-sha256`。Windows 使用 `py -3.12`。Windows PowerShell 5.1 若用重定向保存 UTF-8 卡片，可用 `cmd /c "py -3.12 -BS -m maintenance.journal.replay_decision_card template decision.json > card.json"`。
+
+| 字段 | 阅读方法 |
+| --- | --- |
+| `process.trigger_observed` | 第一观察日收盘是否触达失效价。 |
+| `process.adherence` | `followed` 表示申请日期符合计划，`deviated` 表示不同。第一日收盘已无仓或入场被拒时为 `not_applicable`。统计触发后的遵守率时，分母使用已触发且在首日收盘仍有持仓的复核。 |
+| `simulated_pnl` | `realized` 为已实现，`marked` 为观察期末估值，`no_entry` 为未入场。金额为整数美分字符串，成交 ID 可回到复核原件。 |
+| `source_note.available_at_decision` | 用 `null` 保留尚无独立可见性证据的状态。 |
+
+## 使用现成的合成证据练习
+
+从 [固定退出对照样例](https://raw.githubusercontent.com/MetaAviator/Vibe-Trading/8c2baca58c29482296425c84e640ca18fdf00328/maintenance/journal/replay-comparison-starter.zip) 解压取得 `maintenance/journal/examples/replay_run_demo_inputs/`。在支持决定卡的源码检出中，让上面的命令指向该目录下的 `decision.json`、`snapshot.json` 和需要核对的复核文件。可填写一条合成笔记，日期未知就保留 `null`。
+
+用同一张卡复核两份原始记录。第一日收盘等于 45.00 USD，且仍有持仓。对 `manual.json`，预期为 `followed` 与已实现 38.25 USD。对 `hold.json`，预期为 `deviated` 与期末估值 72.00 USD。选下一组未揭晓的案例做实际练习，然后核对自己的执行情况。
