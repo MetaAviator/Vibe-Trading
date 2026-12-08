@@ -1,4 +1,4 @@
-"""Recompute two outcomes and optionally export either verified run summary."""
+"""Recompute two outcomes and export a verified summary or offline report."""
 
 import argparse
 from decimal import Decimal
@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 
 from ..replay_thesis_evidence import verify_review
+from .replay_run_report import render_report
 
 
 INPUTS = Path(__file__).with_name("replay_run_demo_inputs")
@@ -38,8 +39,7 @@ def _verified_demo_runs() -> dict:
     }
 
 
-def compare_demo() -> dict:
-    runs = _verified_demo_runs()
+def _compare_runs(runs: dict) -> dict:
     manual, hold = runs["manual"], runs["hold"]
     changed = {
         name for name, value in manual["parameters"].items() if value != hold["parameters"][name]
@@ -79,16 +79,27 @@ def compare_demo() -> dict:
     }
 
 
+def compare_demo() -> dict:
+    return _compare_runs(_verified_demo_runs())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--summary", choices=REVIEWS, help="emit the selected run summary as UTF-8 JSON")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--summary", choices=REVIEWS, help="emit the selected run summary as UTF-8 JSON")
+    output.add_argument("--report", action="store_true", help="emit the offline comparison as UTF-8 HTML")
     args = parser.parse_args()
     try:
-        result = _verified_demo_runs()[args.summary] if args.summary else compare_demo()
+        runs = _verified_demo_runs()
+        if args.report:
+            payload = render_report(_compare_runs(runs), runs)
+        else:
+            result = runs[args.summary] if args.summary else _compare_runs(runs)
+            payload = (json.dumps(result, indent=2) + "\n").encode("utf-8")
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    sys.stdout.buffer.write((json.dumps(result, indent=2) + "\n").encode("utf-8"))
+    sys.stdout.buffer.write(payload)
     return 0
 
 

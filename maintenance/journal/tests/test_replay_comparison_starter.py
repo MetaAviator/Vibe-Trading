@@ -37,6 +37,18 @@ def test_starter_builds_exact_advertised_bytes_and_recomputes_offline(tmp_path):
     assert result["hold"]["marked_pnl_usd"] == "72.00"
     assert result["hold_minus_exit_usd"] == "33.75"
 
+    report = subprocess.check_output([*COMMAND, "--report"], cwd=receiver).decode("utf-8")
+    for value in ("合成模拟", "2025-03-12", "已实现盈亏", "收盘估值盈亏",
+                  "38.25 USD", "72.00 USD", "33.75 USD",
+                  "BUY@2025-03-13", "SELL@2025-03-14", "45 × (47.30 − 46.55) USD",
+                  "下一次回放前写下要检验的规则"):
+        assert value in report
+    assert "default-src 'none'" in report
+    assert "<script" not in report
+    for name in ("snapshot.json", "decision.json", "manual.json", "hold.json"):
+        assert name in report
+        assert sha256((receiver / FIXTURES / name).read_bytes()).hexdigest() in report
+
     for name, pnl, shares in (("manual", "3825", 0), ("hold", "7200", 45)):
         raw_summary = subprocess.check_output([*COMMAND, "--summary", name], cwd=receiver)
         summary = json.loads(raw_summary.decode("utf-8"))
@@ -51,14 +63,19 @@ def test_starter_builds_exact_advertised_bytes_and_recomputes_offline(tmp_path):
 
 @pytest.mark.parametrize(
     ("member", "diagnostic"),
-    [("decision.json", b"decision SHA256"), ("hold.json", b"review SHA256"), ("snapshot.json", b"snapshot SHA256")],
+    [
+        ("decision.json", b"decision SHA256"),
+        ("manual.json", b"review SHA256"),
+        ("hold.json", b"review SHA256"),
+        ("snapshot.json", b"snapshot SHA256"),
+    ],
 )
 def test_changed_extracted_evidence_produces_no_comparison(tmp_path, member, diagnostic):
     with ZipFile(STARTER) as archive:
         archive.extractall(tmp_path)
     source = tmp_path / FIXTURES / member
     source.write_bytes(source.read_bytes() + b"\n")
-    for flags in ([], ["--summary", "manual"], ["--summary", "hold"]):
+    for flags in ([], ["--summary", "manual"], ["--summary", "hold"], ["--report"]):
         result = subprocess.run([*COMMAND, *flags], cwd=tmp_path, capture_output=True, check=False)
         assert result.returncode == 2 and result.stdout == b""
         assert diagnostic in result.stderr

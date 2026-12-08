@@ -16,6 +16,7 @@ FILES = (
     "NOTICE",
     "maintenance/journal/replay_thesis_evidence.py",
     "maintenance/journal/examples/replay_run_demo.py",
+    "maintenance/journal/examples/replay_run_report.py",
 )
 README = """# 复算两次合成回放 / Recompute two synthetic replays
 
@@ -37,6 +38,22 @@ Expect a 33.75 USD difference with zero simulated fees and slippage. All data is
 
 原始行情、锁定判断和两份复核在 maintenance/journal/examples/replay_run_demo_inputs/。
 The same folder contains the original bars, locked decision and both reviews.
+
+## 分享离线报告 / Share an offline report
+
+在解压目录生成中文 HTML，可离线打开和打印。
+Generate a Chinese-language HTML report in the extracted folder to open offline or print.
+
+macOS / Linux
+
+    python3.12 -BS -m maintenance.journal.examples.replay_run_demo --report > replay-comparison.html
+
+Windows PowerShell
+
+    cmd /c "py -3.12 -BS -m maintenance.journal.examples.replay_run_demo --report > replay-comparison.html"
+
+报告记录改变的条件、成交 ID、两个盈亏口径和四个证据文件的 SHA256。分享时可附上同一试用包供接收者复算。
+The report gives the changed condition, execution IDs, both P/L definitions and four evidence hashes. Share the same starter ZIP so the recipient can recompute it.
 
 ## 在 Web 核对 / Check the runs in the Web app
 

@@ -80,7 +80,7 @@ python -m maintenance.journal.research_bundle verify private-journal/research.zi
 
 ## 下载合成退出对照
 
-[下载约 38 KB 的 ZIP](replay-comparison-starter.zip)，在 GitHub 文件页选择下载原件。ZIP 的 SHA256 为 `e5668e1444bfd05f1dbd4cceffbea4c88d156e25b12e7602d7efd570309413b5`。macOS / Linux 可用 `shasum -a 256 replay-comparison-starter.zip`，PowerShell 可用 `Get-FileHash replay-comparison-starter.zip -Algorithm SHA256`。
+[下载约 44 KB 的 ZIP](replay-comparison-starter.zip)，在 GitHub 文件页选择下载原件。ZIP 的 SHA256 为 `65f0c2cc1d5b70b237ba5286387d01fc3837d7ee57b2c7095e0e65fb4520f9e4`。macOS / Linux 可用 `shasum -a 256 replay-comparison-starter.zip`，PowerShell 可用 `Get-FileHash replay-comparison-starter.zip -Algorithm SHA256`。
 
 核对摘要后解压，并进入含 README 的目录。只用 Python 3.12 运行。
 
@@ -98,3 +98,11 @@ python3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary hold > 
 ```
 
 两条命令会核对合成原始行情、锁定判断和两份复核，再将选中的摘要以 UTF-8 JSON 输出。Web 操作步骤及 Windows 命令见 ZIP 内的 README。需要支持运行摘要和退出对照的 Web 构建。
+
+## 生成可分享的离线报告
+
+```sh
+python3.12 -BS -m maintenance.journal.examples.replay_run_demo --report > replay-comparison.html
+```
+
+在浏览器打开中文 HTML。报告列出锁定日期、同一买入、唯一变化、模拟成本、已实现与期末估值盈亏、成交 ID 和四个证据文件的 SHA256。可以与同一版试用 ZIP 一起交给读者独立复算。Windows 命令见 ZIP 的 README。
