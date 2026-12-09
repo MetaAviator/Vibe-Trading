@@ -57,7 +57,7 @@ python3.12 -BS -m maintenance.journal.replay_decision_card review card.json revi
 
 完成第一组后，用同一条规则判断第二个未揭晓案例。先给[第二组事前包](decision-card-practice-transfer-starter.zip)，用单独解压目录保存新卡，记录新摘要后再给[第二组揭晓包](decision-card-practice-transfer-reveal.zip)。两组的摘要和文件各自绑定。
 
-每组分别记录完成时间、是否获得协助，以及触发、遵守和盈亏口径的解释。迁移表现要看能否用新案例当时可见的证据说清自己的选择。主持者可先保管两组揭晓包。
+主持试用可把[参与者记录表](REPLAY_DECISION_CARD_TRIAL.md)发给对方，主持者留存揭晓包。每组分别记录完成时间、是否获得协助，以及触发、遵守和盈亏口径的解释。选择前先记录当时看到的证据、是否触发及准备采取的动作，输入后再填复核结果。
 
 - 第二组事前包为 37,727 字节，SHA256 为 `e40058ecb6e2f57a19f129cd5c67b71f9bb4558bdf8a0e9504b2f9bdca2ab708`。
 - 第二组揭晓包为 4,331 字节，SHA256 为 `859e3bd2a5c6c7495a5ca51cb19d0ac97997abb6dd4a6007ed7f673c7da5b75e`。
