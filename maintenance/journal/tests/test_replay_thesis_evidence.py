@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from maintenance.journal.replay_decision_card import fingerprint, review_card, template
 from maintenance.journal.replay_thesis_evidence import decision_summary, verify_review
 
 
@@ -211,8 +212,7 @@ def test_rejects_unreproducible_trade_evidence(simulated_receipt, field):
         verify_review(_encode(review), expected_decision_sha256=digest)
 
 
-def test_simulation_uses_original_snapshot_open_and_low(simulated_receipt):
-    review, _ = simulated_receipt
+def _bind_simulation(review):
     snapshot = {
         "symbol": "DEMO-A", "source": "raw", "snapshotId": "fixture",
         "currency": "USD", "adjustment": "raw", "decisionDate": "2025-03-12", "stop": 43.5,
@@ -229,11 +229,137 @@ def test_simulation_uses_original_snapshot_open_and_low(simulated_receipt):
         "adjustment": "raw", "snapshot_sha256": sha256(raw).hexdigest(),
     }
     review["decision_json"] = _encode(decision).decode()
-    digest = sha256(_encode(decision)).hexdigest()
+    return _encode(decision), raw
+
+
+def test_simulation_uses_original_snapshot_open_and_low(simulated_receipt):
+    review, _ = simulated_receipt
+    decision_bytes, raw = _bind_simulation(review)
+    digest = sha256(decision_bytes).hexdigest()
     assert verify_review(_encode(review), expected_decision_sha256=digest, snapshot=raw)["snapshot_checked"]
     review["observations"][0]["low"] = 45
     with pytest.raises(ValueError, match="snapshot sessions"):
         verify_review(_encode(review), expected_decision_sha256=digest, snapshot=raw)
+
+
+def _filled_card(decision_bytes, seen_on="2025-03-11"):
+    card = template(decision_bytes)
+    card["source"].update(reference="合成读书笔记 1", seen_on=seen_on, takeaway="先定失效条件")
+    return _encode(card)
+
+
+@pytest.mark.parametrize(("scenario", "triggered", "expected", "pnl_kind", "pnl_cents"), [
+    ("manual", True, "followed", "realized", "3825"),
+    ("hold_after_trigger", True, "deviated", "marked", "7200"),
+    ("hold_without_trigger", False, "followed", "marked", "7200"),
+    ("exit_without_trigger", False, "deviated", "realized", "3825"),
+    ("no_entry", True, "not_applicable", "no_entry", "0"),
+    ("stopped_first_day", True, "not_applicable", "realized", "-9900"),
+    ("stop_after_request", True, "followed", "realized", "-16650"),
+])
+def test_card_scores_exit_request_separately_from_pnl(
+    simulated_receipt, scenario, triggered, expected, pnl_kind, pnl_cents,
+):
+    review, _ = simulated_receipt
+    first = review["observations"][0]
+    simulation = review["simulation"]
+    if scenario in ("hold_without_trigger", "exit_without_trigger"):
+        review["result"]["invalidated_on"] = None
+        first["close_cents"] = 4510
+    if scenario in ("hold_after_trigger", "hold_without_trigger"):
+        simulation.update(exit_requested_on=None, shares_at_horizon=45, pnl_cents="7200")
+        simulation["fills"].pop()
+    if scenario == "no_entry":
+        first.update(open=43.0, low=42.0)
+        simulation.update(exit_requested_on=None, entry_rejected=True, fills=[], pnl_cents="0")
+    if scenario == "stopped_first_day":
+        first["low"] = 43.0
+        simulation.update(exit_requested_on=None, pnl_cents="-9900")
+        simulation["fills"][1].update(
+            execution_id="SELL@2025-03-13", date="2025-03-13", price_cents=4350, reason="stop",
+        )
+    if scenario == "stop_after_request":
+        review["observations"][1].update(open=42.0, low=41.5)
+        simulation["fills"][1].update(price_cents=4200, reason="stop")
+        simulation["pnl_cents"] = "-16650"
+    decision_bytes, snapshot = _bind_simulation(review)
+    card = _filled_card(decision_bytes)
+    pinned = fingerprint(card, decision_bytes)
+    result = review_card(card, _encode(review), snapshot, expected_card_sha256=pinned["card_sha256"])
+    assert result["decision_sha256"] == pinned["decision_sha256"]
+    assert result["rule"] == pinned["rule"]
+    assert result["process"]["trigger_observed"] is triggered
+    assert result["process"]["adherence"] == expected
+    assert result["process"]["position_open_at_first_close"] is (expected != "not_applicable")
+    assert result["simulated_pnl"]["kind"] == pnl_kind
+    assert result["simulated_pnl"]["pnl_cents"] == pnl_cents
+
+
+@pytest.mark.parametrize(("seen_on", "relation"), [
+    (None, "unknown"),
+    ("2025-03-11", "recorded_before_cutoff_day"),
+    ("2025-03-12", "same_day_unverified"),
+])
+def test_card_never_infers_source_availability(simulated_receipt, seen_on, relation):
+    decision, _ = _bind_simulation(simulated_receipt[0])
+    source = fingerprint(_filled_card(decision, seen_on), decision)["source_note"]
+    assert source["date_relation"] == relation
+    assert source["available_at_decision"] is None
+
+
+def test_card_rejects_late_notes_unsupported_plans_and_changed_evidence(simulated_receipt):
+    review, _ = simulated_receipt
+    decision, snapshot = _bind_simulation(review)
+    with pytest.raises(ValueError, match="after the replay decision cutoff"):
+        fingerprint(_filled_card(decision, "2025-03-13"), decision)
+    with pytest.raises(ValueError, match="source reference"):
+        fingerprint(_encode(template(decision)), decision)
+    card = _filled_card(decision)
+    with pytest.raises(ValueError, match="decision SHA256"):
+        fingerprint(card, decision + b"\n")
+    short = json.loads(decision)
+    short["sessions"] = 1
+    with pytest.raises(ValueError, match="at least two"):
+        template(_encode(short))
+    pinned = fingerprint(card, decision)["card_sha256"]
+    with pytest.raises(ValueError, match="card SHA256"):
+        review_card(card + b"\n", _encode(review), snapshot, expected_card_sha256=pinned)
+    with pytest.raises(ValueError, match="snapshot SHA256"):
+        review_card(card, _encode(review), snapshot + b"\n", expected_card_sha256=pinned)
+    review["decision_json"] += "\n"
+    with pytest.raises(ValueError, match="decision SHA256"):
+        review_card(card, _encode(review), snapshot, expected_card_sha256=pinned)
+
+
+def test_card_cli_round_trip_preserves_utf8_notes_and_verified_fills(simulated_receipt, tmp_path):
+    review, _ = simulated_receipt
+    decision, snapshot = _bind_simulation(review)
+    decision_file = tmp_path / "decision.json"
+    card_file = tmp_path / "card.json"
+    snapshot_file = tmp_path / "snapshot.json"
+    review_file = tmp_path / "review.json"
+    decision_file.write_bytes(decision)
+    snapshot_file.write_bytes(snapshot)
+    review_file.write_bytes(_encode(review))
+    cli = (sys.executable, "-BS", "-m", "maintenance.journal.replay_decision_card")
+    card = json.loads(subprocess.check_output([*cli, "template", decision_file]))
+    card["source"].update(reference="案例笔记", takeaway="第一日收盘失效就排队退出")
+    card_file.write_bytes(_encode(card))
+    pin = json.loads(subprocess.check_output([*cli, "fingerprint", card_file, decision_file]))
+    arguments = [
+        *cli, "review", card_file, review_file, "--snapshot", snapshot_file,
+        "--expected-card-sha256", pin["card_sha256"],
+        "--expected-review-sha256", sha256(review_file.read_bytes()).hexdigest(),
+    ]
+    result = json.loads(subprocess.check_output(arguments))
+    assert result["source_note"]["reference"] == "案例笔记"
+    assert result["replay_evidence"]["review_hash_checked"] is True
+    assert result["process"]["adherence"] == "followed"
+    assert result["simulated_pnl"]["execution_ids"] == ["BUY@2025-03-13", "SELL@2025-03-14"]
+    card_file.write_bytes(card_file.read_bytes() + b"\n")
+    rejected = subprocess.run(arguments, capture_output=True, check=False)
+    assert rejected.returncode == 2 and rejected.stdout == b""
+    assert b"card SHA256" in rejected.stderr
 
 
 def test_run_summary_is_portable_and_keeps_costs_and_fills(simulated_receipt, tmp_path):
