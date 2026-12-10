@@ -2,7 +2,7 @@ name: Rix journal offline verification
 
 on:
   push:
-    branches: [codex/rix-journal-maintenance]
+    branches: [codex/rix-journal-maintenance, codex/replay-windows-ci]
     paths:
       - maintenance/journal/**
       - agent/src/tools/trade_journal*.py
@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   journal:
+    if: github.ref != 'refs/heads/codex/replay-windows-ci'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -151,6 +152,7 @@ jobs:
             --verify-report "$RUNNER_TEMP/local-review/report.json" --verify-fifo
 
   windows-installation:
+    if: github.ref != 'refs/heads/codex/replay-windows-ci'
     name: Try the reader ZIP and install Journal Lab on Windows
     runs-on: windows-latest
     timeout-minutes: 10
@@ -199,3 +201,39 @@ jobs:
           }
           Remove-Item Env:PYTHONPATH
           python -S -m maintenance.journal.review_trades maintenance/journal/examples/synthetic_review_trades.csv --verify-report private-journal/synthetic-trade-report.json --verify-fifo
+
+  replay-windows:
+    if: github.ref == 'refs/heads/codex/replay-windows-ci'
+    name: Recompute the public replay packages on native Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - name: Follow the standalone Windows package commands
+        run: |
+          $result = Join-Path $env:RUNNER_TEMP 'rix replay Windows'
+          .\maintenance\journal\verify_replay_windows.ps1 -OutputDir $result
+      - name: Run the Windows replay regression tests
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --require-hashes -r maintenance/journal/requirements.lock
+          python -m pytest maintenance/journal/tests/test_replay_thesis_evidence.py maintenance/journal/tests/test_replay_comparison_starter.py maintenance/journal/tests/test_decision_card_practice.py --disable-socket -q
+      - name: Retain the synthetic Windows reports
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rix-replay-windows-results
+          path: |
+            ${{ runner.temp }}/rix replay Windows/**/comparison.json
+            ${{ runner.temp }}/rix replay Windows/**/replay-comparison.html
+            ${{ runner.temp }}/rix replay Windows/**/*-summary.json
+            ${{ runner.temp }}/rix replay Windows/**/*-result.json
+          if-no-files-found: error
+          retention-days: 7
