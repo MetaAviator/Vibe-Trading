@@ -1,0 +1,40 @@
+{
+  "schema_version": 2,
+  "kind": "replay_thesis_review",
+  "decision_json": "{\n  \"schema_version\": 3,\n  \"kind\": \"replay_thesis_decision\",\n  \"case_id\": \"DEMO-SUMMARY\",\n  \"currency\": \"USD\",\n  \"source\": {\n    \"kind\": \"local_snapshot\",\n    \"label\": \"Synthetic OHLCV\",\n    \"snapshot_id\": \"replay-run-summary-demo\",\n    \"adjustment\": \"raw\",\n    \"snapshot_sha256\": \"3af9f4ac5c74a7b2c27404799744e38855df53ffe9ab5b02f224cab0e8b42871\"\n  },\n  \"cutoff\": \"2025-03-12\",\n  \"reference_close_cents\": 4580,\n  \"decision\": \"long\",\n  \"reason\": \"Synthetic replay comparison\",\n  \"direction\": \"up\",\n  \"sessions\": 2,\n  \"invalidation_cents\": 4500,\n  \"trade_stop\": 43.5\n}\n",
+  "observations": [
+    {
+      "date": "2025-03-13",
+      "open": 45.7,
+      "low": 44,
+      "close_cents": 4500
+    },
+    {
+      "date": "2025-03-14",
+      "open": 46.55,
+      "low": 46,
+      "close_cents": 4730
+    }
+  ],
+  "result": {
+    "date": "2025-03-14",
+    "direction_matched": true,
+    "invalidated_on": "2025-03-13"
+  },
+  "simulation": {
+    "exit_requested_on": null,
+    "entry_rejected": false,
+    "fills": [
+      {
+        "execution_id": "BUY@2025-03-13",
+        "date": "2025-03-13",
+        "side": "BUY",
+        "price_cents": 4570,
+        "shares": 45,
+        "reason": "next_open"
+      }
+    ],
+    "shares_at_horizon": 45,
+    "pnl_cents": "7200"
+  }
+}

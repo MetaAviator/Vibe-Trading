@@ -1,0 +1,21 @@
+{
+  "schema_version": 3,
+  "kind": "replay_thesis_decision",
+  "case_id": "DEMO-SUMMARY",
+  "currency": "USD",
+  "source": {
+    "kind": "local_snapshot",
+    "label": "Synthetic OHLCV",
+    "snapshot_id": "replay-run-summary-demo",
+    "adjustment": "raw",
+    "snapshot_sha256": "3af9f4ac5c74a7b2c27404799744e38855df53ffe9ab5b02f224cab0e8b42871"
+  },
+  "cutoff": "2025-03-12",
+  "reference_close_cents": 4580,
+  "decision": "long",
+  "reason": "Synthetic replay comparison",
+  "direction": "up",
+  "sessions": 2,
+  "invalidation_cents": 4500,
+  "trade_stop": 43.5
+}

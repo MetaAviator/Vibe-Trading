@@ -1,1 +1,2 @@
 maintenance/journal/examples/synthetic_stocks.csv text eol=lf
+maintenance/journal/examples/replay_run_demo_inputs/*.json text eol=lf
