@@ -2,6 +2,11 @@ name: Desktop Windows
 
 on:
   workflow_dispatch:
+    inputs:
+      replay_candidate_sha:
+        description: Exact checkout SHA for the replay verification branch
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
@@ -41,6 +46,7 @@ env:
 
 jobs:
   package:
+    if: github.ref != 'refs/heads/codex/replay-windows-ci'
     # GTK is extracted as a checksum-pinned archive rather than executed as a
     # legacy NSIS installer, so packaging can run on the current Windows image.
     runs-on: windows-2025
@@ -133,3 +139,50 @@ jobs:
           "- SHA-256: ``$hash``" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
           "- Status: built for review only; not uploaded or published" |
             Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+  replay-windows:
+    if: github.repository == 'MetaAviator/Vibe-Trading' && github.ref == 'refs/heads/codex/replay-windows-ci' && github.event_name == 'workflow_dispatch'
+    name: Recompute the public replay packages on native Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm the requested candidate checkout
+        env:
+          EXPECTED_REPLAY_SHA: ${{ inputs.replay_candidate_sha }}
+        run: |
+          if ($env:EXPECTED_REPLAY_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:EXPECTED_REPLAY_SHA -cne $env:GITHUB_SHA) {
+            throw 'The requested SHA does not match this candidate workflow run.'
+          }
+          $checkedOut = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $checkedOut -cne $env:EXPECTED_REPLAY_SHA) {
+            throw 'The runner did not check out the requested candidate.'
+          }
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - name: Follow the standalone Windows package commands
+        run: |
+          $result = Join-Path $env:RUNNER_TEMP 'rix replay Windows'
+          .\maintenance\journal\verify_replay_windows.ps1 -OutputDir $result
+      - name: Run the Windows replay regression tests
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --require-hashes -r maintenance/journal/requirements.lock
+          python -m pytest maintenance/journal/tests/test_replay_thesis_evidence.py maintenance/journal/tests/test_replay_comparison_starter.py maintenance/journal/tests/test_decision_card_practice.py --disable-socket -q
+      - name: Retain the synthetic Windows reports
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rix-replay-windows-results
+          path: |
+            ${{ runner.temp }}/rix replay Windows/**/comparison.json
+            ${{ runner.temp }}/rix replay Windows/**/replay-comparison.html
+            ${{ runner.temp }}/rix replay Windows/**/*-summary.json
+            ${{ runner.temp }}/rix replay Windows/**/*-result.json
+          if-no-files-found: error
+          retention-days: 7
