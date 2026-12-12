@@ -22,6 +22,7 @@ def build_form4_as_of_view(
     as_of: str,
     retrieved_at: str | None = None,
     expected_sha256: str | None = None,
+    retrieved_from: str | None = None,
 ) -> dict[str, Any]:
     """Require a recorded retrieval time and hash before reading the source."""
     if kind not in ("index", "submission"):
@@ -40,7 +41,7 @@ def build_form4_as_of_view(
     else:
         common = {
             "accession": accession, "retrieved_at": retrieved_at, "as_of": as_of,
-            "expected_sha256": expected_sha256,
+            "expected_sha256": expected_sha256, "retrieved_from": retrieved_from,
         }
         if kind == "index":
             evidence = build_form4_receipt(source, cik=cik, **common)
@@ -66,12 +67,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--as-of", required=True)
     parser.add_argument("--retrieved-at")
     parser.add_argument("--expected-sha256")
+    parser.add_argument(
+        "--retrieved-from", help="public HTTPS URL where the local file was obtained"
+    )
     args = parser.parse_args(argv)
     try:
         result = build_form4_as_of_view(
             args.source, kind=args.kind, cik=args.cik, accession=args.accession,
             as_of=args.as_of, retrieved_at=args.retrieved_at,
             expected_sha256=args.expected_sha256,
+            retrieved_from=args.retrieved_from,
         )
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)

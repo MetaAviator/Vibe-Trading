@@ -73,6 +73,11 @@ def test_complete_submission_binds_header_issuer_and_rows(capsys):
     assert second["footnote_ids"] == ["F3"]
     assert form4.main(args) == 0
     assert capsys.readouterr().out == output
+    archive = f"https://archive.example/filings/{ACCESSION}.txt"
+    assert form4.main([*args, "--retrieved-from", archive]) == 0
+    captured = json.loads(capsys.readouterr().out)
+    assert "retrieved_from" not in receipt["source"]
+    assert captured["source"] == {**receipt["source"], "retrieved_from": archive}
 
 
 def test_crlf_and_form4_amendment_keep_their_own_metadata(tmp_path):

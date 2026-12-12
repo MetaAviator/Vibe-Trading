@@ -12,7 +12,13 @@ from typing import Any
 from xml.etree import ElementTree
 
 from .research_bundle_check import _check_digest, _date, _digest, _json_bytes
-from .sec_form4_evidence import MAX_SOURCE_BYTES, _ACCESSION, _indexed_cik, _with_offset
+from .sec_form4_evidence import (
+    MAX_SOURCE_BYTES,
+    _ACCESSION,
+    _form4_source,
+    _indexed_cik,
+    _with_offset,
+)
 
 _TABLES = (
     ("nonDerivativeTable", "nonDerivativeTransaction", "non_derivative"),
@@ -121,6 +127,7 @@ def build_form4_submission_receipt(
     retrieved_at: str,
     expected_sha256: str | None = None,
     as_of: str | None = None,
+    retrieved_from: str | None = None,
 ) -> dict[str, Any]:
     """Bind the original text, header, and reported issuer before extracting rows."""
     cik = _indexed_cik(issuer_cik)
@@ -194,13 +201,12 @@ def build_form4_submission_receipt(
         "retrieval_evidence": "caller_recorded",
         "as_of": as_of,
         "retrieved_by_cutoff": retrieval <= cutoff if cutoff is not None else None,
-        "source": {
-            "url": (
-                f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/"
-                f"{accession.replace('-', '')}/{accession}.txt"
-            ),
-            "sha256": sha256,
-        },
+        "source": _form4_source(
+            f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/"
+            f"{accession.replace('-', '')}/{accession}.txt",
+            sha256,
+            retrieved_from,
+        ),
         "transactions": transactions,
     }
 
@@ -213,6 +219,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--retrieved-at", required=True)
     parser.add_argument("--expected-sha256")
     parser.add_argument("--as-of")
+    parser.add_argument(
+        "--retrieved-from", help="public HTTPS URL where the local file was obtained"
+    )
     args = parser.parse_args(argv)
     try:
         receipt = build_form4_submission_receipt(
@@ -222,6 +231,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             retrieved_at=args.retrieved_at,
             expected_sha256=args.expected_sha256,
             as_of=args.as_of,
+            retrieved_from=args.retrieved_from,
         )
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
