@@ -122,6 +122,20 @@ ZIP 原样保留 `trades.csv` 和 `report.json`。核验器比对 ZIP 哈希、�
 
 ### 从 FIFO 配对追到原始导出
 
+先试跑[约 51 KB 的合成溯源样例](csv-lineage-starter.zip)。在 GitHub 文件页下载 ZIP 原件。
+ZIP 的 SHA256 为 `afe03b684ad571c6a5bfa9668801492baaa656dd3d19611a176f8d7ce97c6ba5`。
+macOS / Linux 用 `shasum -a 256 csv-lineage-starter.zip` 核对，Windows 用 `Get-FileHash csv-lineage-starter.zip -Algorithm SHA256`。
+解压后进入 `csv-lineage-starter` 文件夹，只用 Python 3.12 运行。
+
+```sh
+python3.12 -BS -m maintenance.journal.examples.csv_lineage_demo
+```
+
+Windows PowerShell 把 `python3.12` 换成 `py -3.12`。打开生成的 `source-lineage.html`，
+核对三段 FIFO 共 **1.61 USD**，并找到买入 `S001` 对应的原始 CSV 第 2–3 行。
+
+#### 复核自己的原始导出
+
 如果 ZIP 使用预检导出的规范化副本，保留原始导出、当时的列映射和 ZIP。发送方在单独记录中保留预检输出的 `source_sha256` 与封装输出的 `bundle_sha256`。接收方可只用 Python 3.12 同时核对这两份文件。
 
 ```sh

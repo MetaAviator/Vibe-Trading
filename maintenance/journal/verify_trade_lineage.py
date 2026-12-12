@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 import csv
 from hashlib import sha256
 import io
@@ -56,7 +57,7 @@ def verify_trade_lineage(
     }
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="The original trade export")
     parser.add_argument("bundle", type=Path, help="The normalized trade and report ZIP")
@@ -64,7 +65,7 @@ def main() -> int:
     parser.add_argument("--expected-source-sha256", required=True)
     parser.add_argument("--expected-bundle-sha256", required=True)
     parser.add_argument("--output-html", type=Path, help="Write the verified source rows to a new HTML receipt")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         result = verify_trade_lineage(
             _read_bounded(args.source),

@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "source_sha256": "1329c80dd1a9b902a06a1d70a9c1c3796f4a21c36198531ccb900f9ab6222508",
+  "source_rows": 5,
+  "currency": "USD",
+  "cash_check": {
+    "buy_gross": "140.00",
+    "sell_gross": "142.00",
+    "fees": "0.39",
+    "net_trade_cash": "1.61",
+    "fifo_minus_cash": "0.00"
+  },
+  "date_range": "2026-01-02 ~ 2026-01-05",
+  "profile": {
+    "total_trades": 5,
+    "total_roundtrips": 3,
+    "avg_holding_days": 3.09,
+    "trade_frequency_per_week": 11.67,
+    "win_rate": 0.6667,
+    "profit_loss_ratio": 0.77,
+    "total_pnl": 1.61,
+    "total_dividends": 0.0,
+    "dividend_rows_missing_cash": 0,
+    "max_drawdown": -2.95,
+    "top_symbols": [
+      {
+        "symbol": "BBB",
+        "trades": 2,
+        "total_amount": 197.0
+      },
+      {
+        "symbol": "AAA",
+        "trades": 3,
+        "total_amount": 85.0
+      }
+    ],
+    "market_distribution": {
+      "us": 5
+    },
+    "hourly_distribution": {
+      "10": 2,
+      "11": 2,
+      "15": 1
+    },
+    "roundtrips_sample": [
+      {
+        "symbol": "AAA",
+        "buy_dt": "2026-01-02 10:00:00",
+        "sell_dt": "2026-01-05 11:00:00",
+        "qty": 1.0,
+        "buy_price": 20.0,
+        "sell_price": 22.0,
+        "hold_days": 3.04,
+        "pnl": 1.78,
+        "pnl_pct": 0.089,
+        "side": "long",
+        "currency": "USD"
+      },
+      {
+        "symbol": "AAA",
+        "buy_dt": "2026-01-02 10:00:00",
+        "sell_dt": "2026-01-05 11:00:00",
+        "qty": 1.0,
+        "buy_price": 20.0,
+        "sell_price": 23.0,
+        "hold_days": 3.04,
+        "pnl": 2.78,
+        "pnl_pct": 0.139,
+        "side": "long",
+        "currency": "USD"
+      },
+      {
+        "symbol": "BBB",
+        "buy_dt": "2026-01-02 10:30:00",
+        "sell_dt": "2026-01-05 15:00:00",
+        "qty": 1.0,
+        "buy_price": 100.0,
+        "sell_price": 97.0,
+        "hold_days": 3.19,
+        "pnl": -2.95,
+        "pnl_pct": -0.0295,
+        "side": "long",
+        "currency": "USD"
+      }
+    ]
+  }
+}
