@@ -1,6 +1,46 @@
 # 用本地成交 CSV 生成复盘报告
 
-完成 [Journal Lab 安装](INSTALL.md)后，在仓库根目录运行。可以先用仓库里的两种合成证券验证流程。分析和输出留在本机，无需模型、行情订阅或券商连接。
+在仓库根目录运行。先用 Python 3.12 标准库做 [CSV 预检](#csv-预检)，生成完整复盘报告需要完成 [Journal Lab 安装](INSTALL.md)。分析和输出留在本机，无需模型、行情订阅或券商连接。
+
+## CSV 预检
+
+在表格软件修改文件之前保留原始导出。用仓库的合成样例先检查命令。
+
+```sh
+python3.12 -BS -m maintenance.journal.preflight_trades maintenance/journal/examples/synthetic_review_trades.csv
+```
+
+Windows PowerShell 可把 `python3.12` 换成 `py -3.12`。命令接受逗号分隔的 UTF-8 文件，可含 BOM。退出码 0 和 `status: ready` 表示文件符合本地成交格式及持仓检查。此项检查不证明费用完整、证券身份或账户结单正确。退出码 2 表示受阻。预检会按源文件行报告可读取记录的问题。CSV 语法无法继续解析时会给出中止位置。成交行有问题时，持仓标为 `not_evaluated`，避免用残缺的成交算持仓。
+
+源文件使用其他列名时，用 `--map 列映射.json` 明确指定九个字段。键是 [输入合同](CONTRACT.md) 的规范名，值是源文件中的完整列名，每列只能被映射一次。下例为模拟列名，可按自己有权使用的导出文件改。
+
+```json
+{
+  "execution_id": "Fill ID",
+  "datetime": "Trade Time",
+  "symbol": "Ticker",
+  "side": "Buy/Sell",
+  "quantity": "Shares",
+  "price": "Price",
+  "amount": "Gross USD",
+  "fee": "Commission",
+  "currency": "Currency"
+}
+```
+
+映射只选列和重排字段。须先确认毛额、费用和时间口径，`Commission` 只有在涵盖该笔全部费用时才可映射为 `fee`。值仍按下文的规范核对。命令不自动改时间、方向、币种或金额。未选列会列在 `unmapped_columns`。期初按空仓校验，期末剩余股数在 `ending_positions` 中精确显示，分数表示部分股。
+
+如需生成规范化副本，先保留预检 JSON，再用同一源文件和映射执行导出。macOS / Linux 示例将副本写到新的本地路径。
+
+```sh
+python3.12 -BS -m maintenance.journal.preflight_trades private-journal/broker-export.csv --map private-journal/column-map.json
+(
+  set -C
+  python3.12 -BS -m maintenance.journal.preflight_trades private-journal/broker-export.csv --map private-journal/column-map.json --emit-normalized > private-journal/normalized-fills.csv
+)
+```
+
+预检始终只读源文件。第一条命令输出的 `row_map` 将规范化记录号映射回源文件的物理行范围，表头计作记录 1。用 `source_sha256` 核对原始字节，用 `normalized_sha256` 核对供报告使用的副本。示例中的 `set -C` 可防止 shell 覆盖已有文件。若导出受阻，stdout 不含任何 CSV，诊断写入 stderr，重定向路径可能留下空文件。仅在导出成功时把副本作为下面复盘命令的输入。原文件、预检 JSON 和规范化副本一起留在本机，原始行才可追溯。
 
 ## 先用合成成交走一遍
 
@@ -79,6 +119,24 @@ python3.12 -S -m maintenance.journal.review_bundle verify \
 ZIP 原样保留 `trades.csv` 和 `report.json`。核验器比对 ZIP 哈希、原始 CSV 哈希与报告金额，包括费用、净成交现金和 FIFO 差额的算术一致性。`--expected-sha256` 可省略，省略时核对限于包内文件的一致性及重算结果。包内成交与报告均为明文，含个人数据的 ZIP 应留在本机或通过有权访问的私有渠道移交。
 
 在 `build` 或 `verify` 命令末尾加 `--verify-fifo`，即可按原 CSV 重做所有 FIFO 配对，检查总盈亏、总段数及报告展示的配对样本。旧版 ZIP 可直接严格复核，开启选项也不会改变 ZIP 的内容或哈希。验收使用每段半分时取偶数的美分口径。旧报告浮点舍入若有差异，命令返回退出码 2，严格模式封装不会写出 ZIP。
+
+### 从 FIFO 配对追到原始导出
+
+如果 ZIP 使用预检导出的规范化副本，保留原始导出、当时的列映射和 ZIP。发送方在单独记录中保留预检输出的 `source_sha256` 与封装输出的 `bundle_sha256`。接收方可只用 Python 3.12 同时核对这两份文件。
+
+```sh
+python3.12 -BS -m maintenance.journal.verify_trade_lineage private-journal/broker-export.csv \
+  private-journal/trade-review.zip --map private-journal/column-map.json \
+  --expected-source-sha256 '<预记原始 CSV SHA256>' --expected-bundle-sha256 '<预记 ZIP SHA256>'
+```
+
+Windows PowerShell 可用 `py -3.12` 并将命令写在一行。原文件已采用规范列名时可省略 `--map`。
+命令从原始导出重新执行预检，对照 ZIP 中的规范化文件并严格复算 FIFO。回执的
+`original_source_sha256` 与 `normalized_sha256` 分别对应两种文件。每段 `fifo_matches` 下的
+`buy_source`、`sell_source` 给出原文件的 `source_line` 到 `source_end_line`；
+`normalized_record` 则是规范化 CSV 的逻辑记录号。表头算作第 1 行或记录。
+ZIP 错配、原件字节改变、映射未通过或 FIFO 不一致时，命令返回 2，无成功回执。
+此流程核对所提供的导出、映射与报告。费用来源和完整账户仍以独立结单核对。
 
 ### 在浏览器查看核验结果
 
