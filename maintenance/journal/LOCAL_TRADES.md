@@ -120,6 +120,24 @@ ZIP 原样保留 `trades.csv` 和 `report.json`。核验器比对 ZIP 哈希、�
 
 在 `build` 或 `verify` 命令末尾加 `--verify-fifo`，即可按原 CSV 重做所有 FIFO 配对，检查总盈亏、总段数及报告展示的配对样本。旧版 ZIP 可直接严格复核，开启选项也不会改变 ZIP 的内容或哈希。验收使用每段半分时取偶数的美分口径。旧报告浮点舍入若有差异，命令返回退出码 2，严格模式封装不会写出 ZIP。
 
+### 从 FIFO 配对追到原始导出
+
+如果 ZIP 使用预检导出的规范化副本，保留原始导出、当时的列映射和 ZIP。发送方在单独记录中保留预检输出的 `source_sha256` 与封装输出的 `bundle_sha256`。接收方可只用 Python 3.12 同时核对这两份文件。
+
+```sh
+python3.12 -BS -m maintenance.journal.verify_trade_lineage private-journal/broker-export.csv \
+  private-journal/trade-review.zip --map private-journal/column-map.json \
+  --expected-source-sha256 '<预记原始 CSV SHA256>' --expected-bundle-sha256 '<预记 ZIP SHA256>'
+```
+
+Windows PowerShell 可用 `py -3.12` 并将命令写在一行。原文件已采用规范列名时可省略 `--map`。
+命令从原始导出重新执行预检，对照 ZIP 中的规范化文件并严格复算 FIFO。回执的
+`original_source_sha256` 与 `normalized_sha256` 分别对应两种文件。每段 `fifo_matches` 下的
+`buy_source`、`sell_source` 给出原文件的 `source_line` 到 `source_end_line`；
+`normalized_record` 则是规范化 CSV 的逻辑记录号。表头算作第 1 行或记录。
+ZIP 错配、原件字节改变、映射未通过或 FIFO 不一致时，命令返回 2，无成功回执。
+此流程核对所提供的导出、映射与报告。费用来源和完整账户仍以独立结单核对。
+
 ### 在浏览器查看核验结果
 
 核验时可额外生成一份 HTML，直接用浏览器离线打开。页面显示净成交现金、费用、三个文件哈希。开启 `--verify-fifo` 后，页面也会列出所有独立复算的配对与两侧成交 ID。
