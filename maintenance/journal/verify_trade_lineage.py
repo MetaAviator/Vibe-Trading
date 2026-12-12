@@ -12,7 +12,7 @@ import sys
 from zipfile import BadZipFile
 
 from .preflight_trades import preflight
-from .review_bundle import _SHA256, _read_bounded, verify_bundle
+from .review_bundle import _SHA256, _publish_new_file, _read_bounded, verify_bundle
 
 
 def verify_trade_lineage(
@@ -63,6 +63,7 @@ def main() -> int:
     parser.add_argument("--map", type=Path, help="The column mapping used during preflight")
     parser.add_argument("--expected-source-sha256", required=True)
     parser.add_argument("--expected-bundle-sha256", required=True)
+    parser.add_argument("--output-html", type=Path, help="Write the verified source rows to a new HTML receipt")
     args = parser.parse_args()
     try:
         result = verify_trade_lineage(
@@ -72,6 +73,17 @@ def main() -> int:
             expected_bundle_sha256=args.expected_bundle_sha256,
             mapping=_read_bounded(args.map) if args.map else None,
         )
+        if args.output_html is not None:
+            from .review_receipt import render_receipt
+
+            output = args.output_html.expanduser()
+            if output.suffix.lower() != ".html":
+                raise ValueError("HTML receipt output must be a new .html file")
+            html = render_receipt(
+                result["review"], matched_expected_sha256=True,
+                original_source_sha256=result["original_source_sha256"],
+            )
+            _publish_new_file(output, html)
     except (OSError, ValueError, OverflowError, RecursionError, BadZipFile, csv.Error) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

@@ -29,6 +29,10 @@ th{background:#f3f6fa;white-space:nowrap}
 td{overflow-wrap:anywhere;min-width:4rem}
 """
 _STYLE_HASH = b64encode(sha256(_STYLE.encode("utf-8")).digest()).decode("ascii")
+_LINEAGE_STYLE = _STYLE + """.execution-id{white-space:pre-wrap;overflow-wrap:anywhere}
+.source-lines{color:#41536c;font-size:.82rem;white-space:nowrap}
+"""
+_LINEAGE_STYLE_HASH = b64encode(sha256(_LINEAGE_STYLE.encode("utf-8")).digest()).decode("ascii")
 
 
 def _text(value: object) -> str:
@@ -39,7 +43,21 @@ def _facts(rows: Iterable[tuple[str, str]]) -> str:
     return "".join(f"<div><dt>{_text(label)}</dt><dd>{_text(value)}</dd></div>" for label, value in rows)
 
 
-def _fifo_section(receipt: dict) -> str:
+def _fifo_cell(match: dict, key: str, *, show_source_lines: bool) -> str:
+    value = _text(match[key])
+    if not show_source_lines or key not in ("buy_execution_id", "sell_execution_id"):
+        return value
+    prefix = key.split("_", 1)[0]
+    source = match[f"{prefix}_source"]
+    first, last = source["source_line"], source["source_end_line"]
+    line_range = str(first) if first == last else f"{first}–{last}"
+    return (
+        f'<code class="execution-id">{value}</code>'
+        f'<div class="source-lines">原始行 {_text(line_range)}</div>'
+    )
+
+
+def _fifo_section(receipt: dict, *, show_source_lines: bool) -> str:
     if "fifo_matches" not in receipt:
         return (
             "<section><h2>逐笔 FIFO</h2><p>本次核对了报告中的 FIFO 差额算术。"
@@ -56,19 +74,25 @@ def _fifo_section(receipt: dict) -> str:
     )
     headers = "".join(f'<th scope="col">{_text(label)}</th>' for label, _ in columns)
     rows = "".join(
-        "<tr>" + "".join(f"<td>{_text(match[key])}</td>" for _, key in columns) + "</tr>"
+        "<tr>" + "".join(
+            f"<td>{_fifo_cell(match, key, show_source_lines=show_source_lines)}</td>" for _, key in columns
+        ) + "</tr>"
         for match in receipt["fifo_matches"]
     )
+    row_note = "<p>原始行按导出文件的物理行计数，表头为第 1 行。</p>" if show_source_lines else ""
     return (
         "<section><h2>逐笔 FIFO</h2>"
         f"<p>独立复算 {_text(receipt['fifo_match_count'])} 段。报告样本已核对 {_text(receipt['fifo_samples_checked'])} 段。"
         "数量和分摊费用用精确分数表示，金额单位为 USD。</p>"
+        f"{row_note}"
         '<div class="scroll" role="region" aria-label="FIFO 配对表" tabindex="0">'
         f"<table><thead><tr>{headers}</tr></thead><tbody>{rows}</tbody></table></div></section>"
     )
 
 
-def render_receipt(receipt: dict, *, matched_expected_sha256: bool) -> bytes:
+def render_receipt(
+    receipt: dict, *, matched_expected_sha256: bool, original_source_sha256: str | None = None,
+) -> bytes:
     cash = receipt["cash_check"]
     fifo_label = "独立 FIFO 盈亏" if "recomputed_fifo_pnl" in receipt else "报告所列 FIFO 盈亏"
     fifo_pnl = receipt.get("recomputed_fifo_pnl", receipt["reported_fifo_pnl"])
@@ -86,27 +110,37 @@ def render_receipt(receipt: dict, *, matched_expected_sha256: bool) -> bytes:
             ("FIFO 盈亏与净成交现金差额", f"{cash['fifo_minus_cash']} USD"),
         )
     )
+    show_source_lines = original_source_sha256 is not None
+    files = [
+        ("ZIP", receipt["bundle_sha256"]),
+        ("规范化 CSV" if show_source_lines else "原始 CSV", receipt["source_sha256"]),
+        ("报告 JSON", receipt["report_sha256"]),
+    ]
+    title, style, style_hash = "成交报告核验", _STYLE, _STYLE_HASH
+    if show_source_lines:
+        files.insert(0, ("原始导出 CSV", original_source_sha256))
+        title, style, style_hash = "原始成交溯源", _LINEAGE_STYLE, _LINEAGE_STYLE_HASH
+        match_status = "已核对预记的原始导出和 ZIP SHA256，重新生成的规范化 CSV 与 ZIP 内容一致。"
+    elif matched_expected_sha256:
+        match_status = "ZIP 已匹配预先记录的 SHA256。"
+    else:
+        match_status = "已计算 ZIP SHA256。核验范围为包内文件的一致性及复算结果。"
     hashes = "".join(
-        f"<div><dt>{label} SHA256</dt><dd><code>{_text(receipt[key])}</code></dd></div>"
-        for label, key in (("ZIP", "bundle_sha256"), ("原始 CSV", "source_sha256"), ("报告 JSON", "report_sha256"))
-    )
-    match_status = (
-        "ZIP 已匹配预先记录的 SHA256。"
-        if matched_expected_sha256
-        else "已计算 ZIP SHA256。核验范围为包内文件的一致性及复算结果。"
+        f"<div><dt>{label} SHA256</dt><dd><code>{_text(digest)}</code></dd></div>"
+        for label, digest in files
     )
     page = f"""<!doctype html>
 <html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{_STYLE_HASH}'; base-uri 'none'; form-action 'none'">
-<title>成交报告核验</title><style>{_STYLE}</style></head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{style_hash}'; base-uri 'none'; form-action 'none'">
+<title>{title}</title><style>{style}</style></head>
 <body><main><header>
-<h1>成交报告核验</h1>
+<h1>{title}</h1>
 <p>{_text(receipt["date_range"])} · {_text(receipt["source_rows"])} 笔成交</p>
 </header>
 <dl class="summary">{summary}</dl>
 <section><h2>现金核对</h2><dl class="facts">{amounts}</dl></section>
-{_fifo_section(receipt)}
+{_fifo_section(receipt, show_source_lines=show_source_lines)}
 <section><h2>文件身份</h2><p>{match_status}</p><dl class="hashes">{hashes}</dl></section>
 </main></body></html>
 """
