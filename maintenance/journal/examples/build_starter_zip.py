@@ -57,6 +57,12 @@ separately when creating the bundle and compare it on the receiving machine.
 """
 
 
+def _entry(name: str) -> ZipInfo:
+    entry = ZipInfo(name)
+    entry.create_system = 3  # Preserve the original ZIP header on Windows too.
+    return entry
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -71,15 +77,15 @@ def main() -> None:
         verify_bundle(review, expected_sha256=REVIEW_SHA256, verify_fifo=True)
         files, readme = REVIEW_FILES, REVIEW_README
     with ZipFile(args.output, "x") as archive:
-        archive.writestr(ZipInfo("README.md"), readme)
+        archive.writestr(_entry("README.md"), readme)
         for path in files:
             content = (ROOT / path).read_bytes()
             if not path.endswith(".zip"):
                 content = content.replace(b"\r\n", b"\n")
-            archive.writestr(ZipInfo(path), content)
+            archive.writestr(_entry(path), content)
         if review is not None:
-            archive.writestr(ZipInfo("review.zip"), review)
-            archive.writestr(ZipInfo("review-sha256.txt"), REVIEW_SHA256 + "\n")
+            archive.writestr(_entry("review.zip"), review)
+            archive.writestr(_entry("review-sha256.txt"), REVIEW_SHA256 + "\n")
 
 
 if __name__ == "__main__":

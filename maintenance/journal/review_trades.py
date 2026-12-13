@@ -21,7 +21,7 @@ import sys
 import tempfile
 from unittest.mock import patch
 
-_COLUMNS = {"execution_id", "datetime", "symbol", "side", "quantity", "price", "amount", "fee", "currency"}
+_COLUMNS = ("execution_id", "datetime", "symbol", "side", "quantity", "price", "amount", "fee", "currency")
 _DECIMAL = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?")
 _US_SYMBOL = re.compile(r"(?:[A-Z]+|[A-Z][A-Z0-9.-]*\.US)")
 
@@ -66,57 +66,66 @@ def _number(value: str, field: str, line: int) -> Decimal:
     return number
 
 
+def _read_fill(row: dict, line: int, ids: set[str]) -> tuple[Fill, Decimal]:
+    if None in row or any(value is None or not value.strip() for value in row.values()):
+        raise ValueError(f"CSV line {line}: all columns are required; use 0 for a confirmed zero fee")
+    identity = row["execution_id"].strip()
+    if identity in ids:
+        raise ValueError(f"CSV line {line}: duplicate execution_id")
+    ids.add(identity)
+
+    timestamp = row["datetime"]
+    try:
+        parsed = datetime.fromisoformat(timestamp)
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.tzinfo is not None or parsed.isoformat(sep=" ", timespec="seconds") != timestamp:
+        raise ValueError(f"CSV line {line}: datetime must be YYYY-MM-DD HH:MM:SS in source local time")
+
+    symbol, side = row["symbol"], row["side"]
+    if row["currency"] != "USD" or not _US_SYMBOL.fullmatch(symbol):
+        raise ValueError(f"CSV line {line}: expected a US equity symbol and USD")
+    if side not in {"buy", "sell"}:
+        raise ValueError(f"CSV line {line}: side must be buy or sell")
+    quantity = _number(row["quantity"], "quantity", line)
+    price = _number(row["price"], "price", line)
+    amount = _number(row["amount"], "amount", line)
+    fee = _number(row["fee"], "fee", line)
+    if quantity <= 0 or price <= 0 or amount != quantity * price:
+        raise ValueError(f"CSV line {line}: positive quantity and price must multiply to gross amount")
+    return Fill(identity, timestamp, line, symbol, side, quantity, price, fee), amount
+
+
+def _apply_fill(quantities: dict[str, Fraction], fill: Fill) -> Fraction:
+    quantity = Fraction(fill.quantity)
+    balance = quantities.get(fill.symbol, Fraction(0)) + (quantity if fill.side == "buy" else -quantity)
+    quantities[fill.symbol] = balance
+    return balance
+
+
 def _check_fills(payload: bytes) -> dict:
     rows = csv.DictReader(io.StringIO(payload.decode("utf-8-sig"), newline=""), strict=True)
-    if not rows.fieldnames or len(rows.fieldnames) != len(_COLUMNS) or set(rows.fieldnames) != _COLUMNS:
+    if not rows.fieldnames or len(rows.fieldnames) != len(_COLUMNS) or set(rows.fieldnames) != set(_COLUMNS):
         raise ValueError("expected exactly the normalized trade CSV columns listed in the guide")
 
     ids = set()
     fills = []
     purchases = sales = fees = Decimal(0)
     for row in rows:
-        line = rows.line_num
-        if None in row or any(value is None or not value.strip() for value in row.values()):
-            raise ValueError(f"CSV line {line}: all columns are required; use 0 for a confirmed zero fee")
-        identity = row["execution_id"].strip()
-        if identity in ids:
-            raise ValueError(f"CSV line {line}: duplicate execution_id")
-        ids.add(identity)
-
-        timestamp = row["datetime"]
-        try:
-            parsed = datetime.fromisoformat(timestamp)
-        except ValueError:
-            parsed = None
-        if parsed is None or parsed.tzinfo is not None or parsed.isoformat(sep=" ", timespec="seconds") != timestamp:
-            raise ValueError(f"CSV line {line}: datetime must be YYYY-MM-DD HH:MM:SS in source local time")
-
-        symbol, side = row["symbol"], row["side"]
-        if row["currency"] != "USD" or not _US_SYMBOL.fullmatch(symbol):
-            raise ValueError(f"CSV line {line}: expected a US equity symbol and USD")
-        if side not in {"buy", "sell"}:
-            raise ValueError(f"CSV line {line}: side must be buy or sell")
-        quantity = _number(row["quantity"], "quantity", line)
-        price = _number(row["price"], "price", line)
-        amount = _number(row["amount"], "amount", line)
-        fee = _number(row["fee"], "fee", line)
-        if quantity <= 0 or price <= 0 or amount != quantity * price:
-            raise ValueError(f"CSV line {line}: positive quantity and price must multiply to gross amount")
-        if side == "buy":
+        fill, amount = _read_fill(row, rows.line_num, ids)
+        if fill.side == "buy":
             purchases += amount
         else:
             sales += amount
-        fees += fee
-        fills.append(Fill(identity, timestamp, line, symbol, side, quantity, price, fee))
+        fees += fill.fee
+        fills.append(fill)
 
     if not fills:
         raise ValueError("trade CSV contains no fills")
-    quantities = defaultdict(Fraction)
+    quantities: dict[str, Fraction] = {}
     ordered = sorted(fills, key=lambda fill: (fill.timestamp, fill.line))
     for fill in ordered:
-        quantity = Fraction(fill.quantity)
-        quantities[fill.symbol] += quantity if fill.side == "buy" else -quantity
-        if quantities[fill.symbol] < 0:
+        if _apply_fill(quantities, fill) < 0:
             raise ValueError(f"CSV line {fill.line}: sell exceeds recorded long holdings")
     if any(quantities.values()):
         raise ValueError("all recorded positions must be closed at the end of the CSV")
