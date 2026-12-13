@@ -9,6 +9,7 @@ import pytest
 
 from maintenance.journal.replay_decision_card import fingerprint, review_card, template
 from maintenance.journal.replay_thesis_evidence import decision_summary, verify_review
+from maintenance.journal.replay_session_calendar import verify_review_calendar
 
 
 def _encode(value):
@@ -137,6 +138,71 @@ def test_bound_source_rejects_a_self_consistent_result_that_skips_an_observed_da
     review["result"] = {"date": "2025-03-17", "direction_matched": True, "invalidated_on": None}
     with pytest.raises(ValueError, match="first snapshot sessions"):
         verify_review(_encode(review), expected_decision_sha256=digest, snapshot=raw)
+
+
+def test_checks_expected_sessions_when_a_held_out_calendar_is_provided(receipt):
+    review, digest = receipt
+    review["observations"][1]["date"] = review["result"]["date"] = "2025-03-17"
+    calendar = _encode(["2025-03-12", "2025-03-13", "2025-03-17", "2025-03-18"])
+    expected = sha256(calendar).hexdigest()
+    legacy = verify_review(_encode(review), expected_decision_sha256=digest)
+    checked = verify_review_calendar(
+        _encode(review), expected_decision_sha256=digest, session_calendar=calendar,
+        expected_calendar_sha256=expected,
+    )
+    assert checked == {**legacy, "session_calendar_sha256": expected}
+
+
+def test_expected_calendar_catches_a_day_missing_from_both_snapshot_and_review(bound_receipt):
+    review, _, raw = bound_receipt
+    snapshot = json.loads(raw.decode().lstrip("\ufeff"))
+    snapshot["bars"] = [row for row in snapshot["bars"] if row["time"] != "2025-03-13"]
+    raw = _encode(snapshot)
+    decision = json.loads(review["decision_json"])
+    decision["source"]["snapshot_sha256"] = sha256(raw).hexdigest()
+    locked = _encode(decision)
+    review["decision_json"] = locked.decode()
+    review["observations"] = [
+        {"date": "2025-03-14", "close_cents": 4730},
+        {"date": "2025-03-17", "close_cents": 5100},
+    ]
+    review["result"] = {"date": "2025-03-17", "direction_matched": True, "invalidated_on": None}
+    options = {"snapshot": raw, "expected_decision_sha256": sha256(locked).hexdigest()}
+    assert verify_review(_encode(review), **options)["snapshot_checked"] is True
+
+    calendar = _encode(["2025-03-12", "2025-03-13", "2025-03-14", "2025-03-17"])
+    with pytest.raises(ValueError, match="expected trading session 2025-03-13, found observation 2025-03-14"):
+        verify_review_calendar(
+            _encode(review), **options, session_calendar=calendar,
+            expected_calendar_sha256=sha256(calendar).hexdigest(),
+        )
+
+
+@pytest.mark.parametrize(("dates", "message"), [
+    (["2025-03-13", "2025-03-14", "2025-03-17"], "cutoff is absent"),
+    (["2025-03-12", "2025-03-13"], "does not cover"),
+    (["2025-03-12", "2025-03-13", "2025-03-13", "2025-03-14"], "strictly increase"),
+    (["2025-03-13", "2025-03-12", "2025-03-14"], "strictly increase"),
+    (["2025-02-29", "2025-03-12", "2025-03-13"], "ISO calendar date"),
+])
+def test_rejects_incomplete_or_malformed_session_calendars(receipt, dates, message):
+    review, digest = receipt
+    calendar = _encode(dates)
+    with pytest.raises(ValueError, match=message):
+        verify_review_calendar(
+            _encode(review), expected_decision_sha256=digest, session_calendar=calendar,
+            expected_calendar_sha256=sha256(calendar).hexdigest(),
+        )
+
+
+def test_calendar_requires_a_matching_independently_recorded_digest(receipt):
+    review, digest = receipt
+    calendar = _encode(["2025-03-12", "2025-03-13", "2025-03-14"])
+    with pytest.raises(ValueError, match="session calendar SHA256"):
+        verify_review_calendar(
+            _encode(review), expected_decision_sha256=digest, session_calendar=calendar + b"\n",
+            expected_calendar_sha256=sha256(calendar).hexdigest(),
+        )
 
 
 def test_bound_source_rejects_a_different_reference_close(bound_receipt):
