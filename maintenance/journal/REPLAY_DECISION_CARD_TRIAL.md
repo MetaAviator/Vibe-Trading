@@ -8,7 +8,7 @@
 2. 照 README 填卡片，把生成的 `card_sha256` 发给主持者。收到对应揭晓包后，再按 README 运行。
 3. 看到首日状态时，**在输入 `exit` 或 `hold` 前**先填下方「选择前」三栏。在主持试用中，可先把这三项发给主持者。提交选择后，再填「复核后」。
 
-[A 组事前包](https://raw.githubusercontent.com/MetaAviator/Vibe-Trading/24259d5fab6acb184180f250ea00ebb2a7b69539/maintenance/journal/decision-card-practice-starter.zip) · [B 组事前包](https://raw.githubusercontent.com/MetaAviator/Vibe-Trading/24259d5fab6acb184180f250ea00ebb2a7b69539/maintenance/journal/decision-card-practice-transfer-starter.zip)
+[A 组事前包](https://raw.githubusercontent.com/MetaAviator/Vibe-Trading/66f44939e93f67477cfa980a13dba33c98a2c07f/maintenance/journal/decision-card-practice-starter.zip) · [B 组事前包](https://raw.githubusercontent.com/MetaAviator/Vibe-Trading/66f44939e93f67477cfa980a13dba33c98a2c07f/maintenance/journal/decision-card-practice-transfer-starter.zip)
 
 ## 每轮各填一份
 
