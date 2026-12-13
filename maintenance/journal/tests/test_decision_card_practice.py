@@ -60,8 +60,13 @@ def test_pair_rebuilds_and_starter_contains_no_future_observations(
         assert {Path(name).name for name in starter.namelist()}.isdisjoint(reveal.namelist())
         assert sorted(Path(name).name for name in starter.namelist()) == sorted([
             "README.md", "LICENSE", "NOTICE", "decision.json", "card.json", "reveal.sha256",
+            "session-calendar.json", "session-calendar.sha256", "replay_session_calendar.py",
             "replay_thesis_evidence.py", "replay_decision_card.py", "decision_card_practice.py",
         ])
+        calendar = starter.read(folder + "session-calendar.json")
+        assert starter.read(folder + "session-calendar.sha256").strip() == sha256(calendar).hexdigest().encode()
+        dates = json.loads(calendar)
+        assert dates[0] == cutoff
         decision = json.loads(starter.read(folder + "decision.json"))
         assert decision["cutoff"] == cutoff
         assert not {"observations", "simulation", "result"} & decision.keys()
@@ -69,6 +74,7 @@ def test_pair_rebuilds_and_starter_contains_no_future_observations(
         first = json.loads(reveal.read("first-session.json"))
         for scenario in ("exit.json", "hold.json"):
             review = json.loads(reveal.read(scenario))
+            assert dates[1:] == [row["date"] for row in review["observations"]]
             assert review["observations"][0]["date"] == first["date"]
             assert review["observations"][0]["close_cents"] == first["close_cents"]
             assert review["simulation"]["fills"][0]["shares"] == first["shares"]
@@ -89,6 +95,7 @@ def test_choice_recomputes_the_matching_evidence(receiver, choice, status, pnl_k
     assert b"2025-04-09" not in result.stderr
     assert receipt["practice"]["choice"] == choice
     assert receipt["process"]["trigger_observed"] is True
+    assert receipt["session_calendar"]["status"] == "verified"
     assert receipt["process"]["adherence"] == status
     assert receipt["simulated_pnl"]["kind"] == pnl_kind
     assert receipt["simulated_pnl"]["pnl_cents"] == pnl_cents
@@ -112,6 +119,7 @@ def test_transfer_checks_first_close_instead_of_intraday_low_or_later_close(
     assert b"2025-04-23" not in result.stderr
     assert receipt["process"]["trigger_observed"] is False
     assert receipt["process"]["planned_exit_request_on"] is None
+    assert receipt["session_calendar"]["status"] == "verified"
     assert receipt["process"]["adherence"] == status
     assert receipt["simulated_pnl"]["kind"] == pnl_kind
     assert receipt["simulated_pnl"]["pnl_cents"] == pnl_cents
@@ -143,3 +151,15 @@ def test_refuses_to_reveal_result_without_matching_inputs_and_valid_choice(recei
     assert result.returncode == 2 and result.stdout == b""
     assert b"2025-04-09" not in result.stderr
     assert (b"Session 1" in result.stderr) is (damage == "choice")
+
+
+def test_practice_withholds_score_if_calendar_changed(receiver):
+    folder, digest = receiver
+    (folder / "session-calendar.json").write_bytes(b"[]")
+    result = subprocess.run(
+        [*COMMAND, "maintenance.journal.examples.decision_card_practice", REVEAL, "--expected-card-sha256", digest],
+        cwd=folder, input=b"exit\n", capture_output=True, check=True,
+    )
+    receipt = json.loads(result.stdout)
+    assert receipt["process"]["adherence"] == "insufficient_evidence"
+    assert receipt["simulated_pnl"]["pnl_cents"] == "-5600"

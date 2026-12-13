@@ -42,6 +42,8 @@ def main() -> int:
             result = review_card(
                 card_bytes, archive.read(f"{choice}.json"), archive.read("snapshot.json"),
                 expected_card_sha256=args.expected_card_sha256,
+                session_calendar=Path("session-calendar.json").read_bytes(),
+                expected_calendar_sha256=Path("session-calendar.sha256").read_text(encoding="ascii").strip(),
             )
         result["practice"] = {"choice": choice, "reveal_sha256": reveal_digest}
         payload = (json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
