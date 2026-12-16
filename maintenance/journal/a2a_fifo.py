@@ -1,4 +1,4 @@
-"""Local single-caller A2A 1.0 JSON-RPC subset for synthetic FIFO evidence."""
+"""Local single-caller A2A 1.0 JSON-RPC subset for read-only journal evidence."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ import sys
 from uuid import uuid4
 from zipfile import BadZipFile
 
+from .a2a_analysis import PROFILES, analyze
 from .review_bundle import verify_bundle
 from .review_receipt import render_receipt
 from .review_trades import _unique_object, _reject_json_constant
@@ -28,8 +29,8 @@ REFERENCE = "review"
 JSON = "application/json"
 
 
-def card(url: str) -> dict:
-    return dict(
+def card(url: str, scope: str = REFERENCE) -> dict:
+    info = dict(
         name="Journal FIFO verifier",
         description="Read-only verification of one local synthetic review ZIP.",
         version=VERSION,
@@ -50,6 +51,22 @@ def card(url: str) -> dict:
             )
         ],
     )
+
+    if scope != REFERENCE:
+        info.update(
+            name=f"Journal {scope} verifier",
+            description=PROFILES[scope][0],
+            defaultOutputModes=[JSON],
+            skills=[
+                dict(
+                    id="verify-" + scope,
+                    name=PROFILES[scope][0],
+                    tags=[scope, "verification"],
+                    description=f"Send evidenceId {scope} and expectedSha256 for one local JSON envelope.",
+                )
+            ],
+        )
+    return info
 
 
 def canonical(obj: dict) -> bytes:
@@ -79,7 +96,7 @@ def require(condition: object) -> None:
         raise RpcError(-32602, "Invalid parameters")
 
 
-def _result(path: Path, expected: str) -> tuple[dict, bytes | None]:
+def _result(path: Path, expected: str, scope: str) -> tuple[dict, bytes | None]:
     if not stat.S_ISREG(path.lstat().st_mode):
         raise OSError("expected a regular file")
     with path.open("rb") as handle:
@@ -88,16 +105,26 @@ def _result(path: Path, expected: str) -> tuple[dict, bytes | None]:
         raise OSError("evidence exceeds local service limit")
     digest = sha256(raw).hexdigest()
     result = dict(
-        evidenceId=REFERENCE,
+        evidenceId=scope,
         expectedSha256=expected,
         observedSha256=digest,
         verifierVersion=VERSION,
     )
     if digest != expected:
         return (
-            dict(result, outcome="discrepancy", reason="bundle_digest_mismatch"),
+            dict(
+                result,
+                outcome="discrepancy",
+                reason=(
+                    "bundle_digest_mismatch"
+                    if scope == REFERENCE
+                    else "digest_mismatch"
+                ),
+            ),
             None,
         )
+    if scope != REFERENCE:
+        return analyze(raw, scope, result), None
     try:
         receipt = verify_bundle(raw, expected_sha256=expected, verify_fifo=True)
     except (
@@ -128,9 +155,9 @@ def _result(path: Path, expected: str) -> tuple[dict, bytes | None]:
     )
 
 
-def _run(task: dict, path: Path, expected: str) -> None:
+def _run(task: dict, path: Path, expected: str, scope: str) -> None:
     try:
-        result, html = _result(path, expected)
+        result, html = _result(path, expected, scope)
     except (OSError, RecursionError) as exc:
         missing = isinstance(exc, FileNotFoundError)
         task["status"] = dict(
@@ -143,7 +170,11 @@ def _run(task: dict, path: Path, expected: str) -> None:
                 parts=[
                     dict(
                         text=(
-                            "Supply review ZIP and resume with the original digest."
+                            (
+                                "Supply review ZIP and resume with the original digest."
+                                if scope == REFERENCE
+                                else f"Supply {scope} evidence and resume with the original digest."
+                            )
                             if missing
                             else "Cannot process local evidence."
                         )
@@ -164,7 +195,7 @@ def _run(task: dict, path: Path, expected: str) -> None:
     task["artifacts"] = [
         dict(
             artifactId=str(uuid4()),
-            name="FIFO check",
+            name="FIFO check" if scope == REFERENCE else f"{scope} check",
             parts=parts,
             metadata=dict(resultSha256=sha256(canonical(result)).hexdigest()),
         )
@@ -175,7 +206,10 @@ def _run(task: dict, path: Path, expected: str) -> None:
 class Verifier:
     """One token, one in-memory task store, one operator-selected input."""
 
-    def __init__(self, path: Path, caller: str):
+    def __init__(self, path: Path, caller: str, scope: str = REFERENCE):
+        if scope not in (REFERENCE, *PROFILES):
+            raise ValueError("unknown scope")
+        self.scope = scope
         self.path = path
         self.caller = caller
         self.tasks: dict[str, dict] = {}
@@ -204,7 +238,7 @@ class Verifier:
             method,
             caller=self.caller,
             task=task["id"],
-            scope=REFERENCE,
+            scope=self.scope,
             state=task["status"]["state"],
         )
         return {"task": task} if method == "SendMessage" else task
@@ -226,7 +260,7 @@ class Verifier:
         require(
             isinstance(data, dict) and set(data) == {"evidenceId", "expectedSha256"}
         )
-        require(data["evidenceId"] == REFERENCE)
+        require(data["evidenceId"] == self.scope)
         digest = data["expectedSha256"]
         require(isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest))
         try:
@@ -253,10 +287,10 @@ class Verifier:
             "read",
             caller=self.caller,
             task=task["id"],
-            scope=REFERENCE,
+            scope=self.scope,
             expected=digest,
         )
-        _run(task, self.path, digest)
+        _run(task, self.path, digest, self.scope)
         self.tasks[task["id"]] = task
         self.requests[key] = (fingerprint, task["id"])
         return task
@@ -283,7 +317,10 @@ def handler(verifier: Verifier, token: str) -> type[BaseHTTPRequestHandler]:
         def do_GET(self):
             if self.path != "/.well-known/agent-card.json":
                 return self.reply(404, {})
-            self.reply(200, card(f"http://127.0.0.1:{self.server.server_port}/a2a"))
+            self.reply(
+                200,
+                card(f"http://127.0.0.1:{self.server.server_port}/a2a", verifier.scope),
+            )
 
         def do_POST(self):
             if self.path != "/a2a":
@@ -292,7 +329,7 @@ def handler(verifier: Verifier, token: str) -> type[BaseHTTPRequestHandler]:
                 self.headers.get("Authorization", "").encode(),
                 f"Bearer {token}".encode(),
             ):
-                audit("denied", scope=REFERENCE)
+                audit("denied", scope=verifier.scope)
                 return self.reply(401, {})
             length = self.headers.get("Content-Length", "")
             if (
@@ -337,6 +374,7 @@ def main() -> None:
     parser.add_argument(
         "--caller", required=True, help="Session label for the sole token holder"
     )
+    parser.add_argument("--scope", choices=(REFERENCE, *PROFILES), default=REFERENCE)
     parser.add_argument("--port", type=int, default=0)
     args = parser.parse_args()
     token = os.environ.get("JOURNAL_A2A_TOKEN", "")
@@ -344,7 +382,7 @@ def main() -> None:
         parser.error(
             "set JOURNAL_A2A_TOKEN to a random URL-safe token of 32 to 128 characters"
         )
-    service = Verifier(args.bundle, args.caller)
+    service = Verifier(args.bundle, args.caller, args.scope)
     with HTTPServer(("127.0.0.1", args.port), handler(service, token)) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         try:

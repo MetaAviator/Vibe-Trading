@@ -21,3 +21,5 @@ private-journal/a2a-client/bin/python -m maintenance.journal.examples.a2a_fifo_t
 - `SendMessage` 的用户消息提供唯一 `messageId` 和一项 `parts`，其中 `data` 含 `evidenceId` 固定值 `review` 以及 `expectedSha256` 的小写十六进制预记摘要。缺件返回 `TASK_STATE_INPUT_REQUIRED`，在指定位置补齐后使用新消息 ID、原 `taskId`、原 `contextId` 及相同证据参数继续。查询和取消使用任务 `id`。同一消息和相同参数重试返回当前任务，内容变更应另建任务。单进程最多 64 个不同消息，重启清空。
 - 完成状态下先看结果的 `outcome`。仅 `verified` 带严格 FIFO 复核回执与内联 HTML。摘要或内容不符产生 `discrepancy`，文件读取故障等返回 `TASK_STATE_FAILED`。输出摘要 `resultSha256` 对 JSON 数据部分按 Python 的键排序、ASCII 转义、无额外空格编码计算。HTML 按原字节计算。调用方应与可信来源的摘要对照。
 - 令牌只隔离单次本机会话，`--caller` 为操作者提供的标签。无多租户身份认证、持久化、推送、流式、全协议一致性或生产级网络防护。两进程独立执行，共用同一复核算法。核验只覆盖输入一致性，不能证明账户真实性。
+
+[更多只读服务与评估方法](AGENT_EVALUATION.md)介绍按进程固定的账户绩效、策略归因与回放日历核验。
