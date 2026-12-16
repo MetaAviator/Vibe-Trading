@@ -26,6 +26,18 @@ python3.12 -S replay_thesis_evidence.py verify replay-thesis-review.json \
 
 验证器核对参考收盘、金额单位、严格递增的观察日、观察数、到期涨跌和首次失效日期。例如在 DEMO-A 用上涨、两个观察日、45.00 USD 判断失效价，预期参考价 45.80 USD，观察期末 47.30 USD，涨幅 **3.28%**，未触发判断失效。
 
+## 核对观察期的交易日
+
+需要核对快照是否漏掉开市日时，从独立交易日历取得对应市场的会话日期。保存为 UTF‑8 JSON 数组，例如 `["2025-03-12", "2025-03-13", "2025-03-14"]`。日期使用 `YYYY-MM-DD`，严格递增。保留来源和预记 SHA256，日历须包含判断截止日及完整观察期。在仓库根目录运行独立核对命令。
+
+```sh
+python3.12 -BS -m maintenance.journal.replay_session_calendar replay-thesis-review.json \
+  --expected-decision-sha256 '<在揭晓前记录的 SHA256>' --snapshot original-ohlcv.json \
+  --session-calendar sessions.json --expected-calendar-sha256 '<独立记录的日历 SHA256>'
+```
+
+通过后返回 `session_calendar_sha256`。观察日期必须与截止后的前 N 个会话逐日一致，N 为锁定判断的观察交易日数。漏日或额外日期会标出首个预期会话与实际观察日。仅复算证据时仍用前面的 `verify` 命令。日期核对采用提供的日历，其来源、价格的盘中可见性与每笔成交的真实性须另行取证。
+
 ## 复算模拟成交和盈亏
 
 新版复核证据带有回放成交 ID。可在同一复核文件内按 ID 定位模拟成交，跨文件时用复核文件 SHA256 和成交 ID 一起定位。验证器用锁定的模拟止损价、观察日开盘及最低价、记录的退出申请日，按现有回放规则重算成交流程和盈亏。初始资金 10,000 USD，风险预算 100 USD，费用和滑点为零。导入原行情时，核对这些价格与锁定的原件一致。
