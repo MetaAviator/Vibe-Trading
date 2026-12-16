@@ -148,6 +148,25 @@ def _summary(trades: list[dict]) -> dict:
     )
 
 
+def _positions(fills: list[Fill]) -> tuple[list[dict], list[dict]]:
+    """Group one long-only book in timestamp and source-line order."""
+    balances: dict[str, Fraction] = {}
+    pending: dict[str, list[Fill]] = {}
+    closed = []
+    for fill in fills:
+        pending.setdefault(fill.symbol, []).append(fill)
+        balance = _apply_fill(balances, fill)
+        if balance < 0:
+            raise ValueError(
+                f"CSV line {fill.line}: sell exceeds recorded long holdings"
+            )
+        if balance == 0:
+            closed.append(_cycle(pending.pop(fill.symbol), balance))
+    return closed, [
+        _cycle(group, balances[symbol]) for symbol, group in pending.items()
+    ]
+
+
 def performance(
     source: bytes,
     *,
@@ -157,29 +176,35 @@ def performance(
     mapping: bytes | None = None,
 ) -> dict:
     """Use a single declared source/report clock. Include cutoff-second fills."""
+    report, _ = _performance_with_fills(
+        source,
+        as_of=as_of,
+        time_zone=time_zone,
+        opening_flat=opening_flat,
+        mapping=mapping,
+    )
+    return report
+
+
+def _performance_with_fills(
+    source: bytes,
+    *,
+    as_of: str,
+    time_zone: str,
+    opening_flat: bool,
+    mapping: bytes | None = None,
+) -> tuple[dict, list[Fill]]:
+    """Use a single declared source/report clock. Include cutoff-second fills."""
     if opening_flat is not True:
         raise ValueError("confirm a flat opening balance before computing trade cycles")
     zone = timezone.utc if time_zone == "UTC" else ZoneInfo(time_zone)
     start = (_local_time(as_of, zone).date() - timedelta(days=29)).isoformat()
     ordered = _load(source, mapping, zone)
-    balances: dict[str, Fraction] = {}
-    pending: dict[str, list[Fill]] = {}
-    closed = []
-    included = 0
-    for fill in ordered:
-        if fill.timestamp > as_of:
-            break
-        included += 1
-        pending.setdefault(fill.symbol, []).append(fill)
-        balance = _apply_fill(balances, fill)
-        if balance < 0:
-            raise ValueError(
-                f"CSV line {fill.line}: sell exceeds recorded long holdings"
-            )
-        if balance == 0:
-            closed.append(_cycle(pending.pop(fill.symbol), balance))
+    selected = [fill for fill in ordered if fill.timestamp <= as_of]
+    included = len(selected)
+    closed, opened = _positions(selected)
     recent = [trade for trade in closed if trade["closed_at"][:10] >= start]
-    return dict(
+    report = dict(
         schema="journal.trade-cycles.v1",
         currency="USD",
         time_zone=time_zone,
@@ -198,8 +223,9 @@ def performance(
         recent_30_days=dict(start_date=start, **_summary(recent)),
         history=_summary(closed),
         closed=closed,
-        open=[_cycle(group, balances[symbol]) for symbol, group in pending.items()],
+        open=opened,
     )
+    return report, ordered
 
 
 def main() -> int:

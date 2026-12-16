@@ -1,0 +1,83 @@
+{
+  "schema": "journal.allocations.v1",
+  "account_id": "demo",
+  "portfolio_id": "core",
+  "mode": "synthetic",
+  "source_sha256": "44cbacc28b112a4297ea88a9cf7f1fd40576e952c0709302fae77ad2b4029139",
+  "map_sha256": null,
+  "runs": [
+    {
+      "strategy_id": "Alpha",
+      "version": "1",
+      "run_id": "A1"
+    },
+    {
+      "strategy_id": "Beta",
+      "version": "1",
+      "run_id": "B1"
+    },
+    {
+      "strategy_id": "Alpha",
+      "version": "2",
+      "run_id": "A2"
+    }
+  ],
+  "allocations": [
+    {
+      "execution_id": "F01",
+      "run_id": "A1",
+      "decision_id": "D01-A1",
+      "order_id": "O01",
+      "quantity": "1"
+    },
+    {
+      "execution_id": "F01",
+      "run_id": "B1",
+      "decision_id": "D01-B1",
+      "order_id": "O01",
+      "quantity": "2"
+    },
+    {
+      "execution_id": "F02",
+      "run_id": "A1",
+      "decision_id": "D02-A1",
+      "order_id": "O02",
+      "quantity": "1"
+    },
+    {
+      "execution_id": "F02",
+      "run_id": "B1",
+      "decision_id": "D02-B1",
+      "order_id": "O02",
+      "quantity": "2"
+    },
+    {
+      "execution_id": "F03",
+      "run_id": "A2",
+      "decision_id": "D03-A2",
+      "order_id": "O03",
+      "quantity": "1"
+    },
+    {
+      "execution_id": "F04",
+      "run_id": "B1",
+      "decision_id": "D04-B1",
+      "order_id": "O04",
+      "quantity": "1"
+    },
+    {
+      "execution_id": "F05",
+      "run_id": "A2",
+      "decision_id": "D05-A2",
+      "order_id": "O05",
+      "quantity": "1"
+    },
+    {
+      "execution_id": "F05",
+      "run_id": "B1",
+      "decision_id": "D05-B1",
+      "order_id": "O05",
+      "quantity": "1"
+    }
+  ]
+}

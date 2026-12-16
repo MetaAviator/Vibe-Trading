@@ -1,1 +1,3 @@
 maintenance/journal/examples/synthetic_stocks.csv text eol=lf
+maintenance/journal/examples/strategy_fills.csv text eol=lf
+maintenance/journal/examples/strategy_allocations.json text eol=lf
