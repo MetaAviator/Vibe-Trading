@@ -79,11 +79,14 @@ def _item(item, view, i, versions):
         version = f'<a href="#{versions[key]}">{version} ↗</a>'
     if row:
         title += f'　{escape(row["symbol"])}'
-        version += f'　<a href="#run-{idx}">运行历史 ↗</a>'
+        if not view.get("redacted"):
+            version += f'　<a href="#run-{idx}">运行历史 ↗</a>'
         if item["ids"] and set(item["ids"]) <= set(row["verified_fills"]):
             title += "　<small>成交与回放原行相同</small>"
     if item["reason"]:
         remedy = '<a href="#supplement">补交分配 ↗</a>' if item["gap"] else ""
+        if view.get("redacted"):
+            remedy = remedy.replace("补交分配", "查看缺口")
         body = f'<p class="pending">待核对 · {item["reason"]}　{remedy} {_evidence(view,item["ids"])}</p>'
     else:
         body = """<div class="leg leg-title"><span>动作</span><span>规则预期</span><span>导入成交</span>

@@ -165,8 +165,7 @@ def build(
     )
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
+def input_arguments(p):
     p.add_argument("source", type=Path, nargs="?")
     p.add_argument("manifest", type=Path, nargs="?")
     p.add_argument("--opening-flat", action="store_true")
@@ -187,6 +186,11 @@ def main():
     p.add_argument("--key", type=Path)
     p.add_argument("--case-id")
     p.add_argument("--head")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    input_arguments(p)
     p.add_argument("--output-html", type=Path, required=True)
     opts = vars(p.parse_args())
     try:

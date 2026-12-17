@@ -5,14 +5,14 @@ from fractions import Fraction
 from hashlib import sha256
 from html import escape
 import json
-from pathlib import Path
+from importlib.resources import files
 from shlex import quote
 
 from .case_receipt import _ACTIONS, _STATUS, _describe
 from .monitor_receipt import panel
 from .deviation_receipt import panel as deviation_panel
 
-_FILES = Path(__file__).parent
+_FILES = files(__package__)
 _MODES = {"synthetic": "合成演练", "paper": "模拟交易", "backtest": "历史回测"}
 
 
@@ -39,6 +39,10 @@ def _row(title, book, kind, href):
         {_metrics(book['recent_30_days'],'近 30 日')}{_metrics(book['history'],'历史累计')}</a>"""
 
 
+def _version_label(value):
+    return value if value.startswith(("V", "v")) and value[1:].isdigit() else "v" + value
+
+
 def _comparison(report):
     account = report["account"]
     partial = bool(report["withheld"])
@@ -50,7 +54,7 @@ def _comparison(report):
         title = f'<i class="mark color{i%4}"></i>{escape(s["strategy_id"])}'
         rows.append(_row(title, s, "strategy", f"s{i}"))
         for j, v in enumerate(s["versions"]):
-            name = f'<small>v{escape(v["version"])}</small>'
+            name = f'<small>{escape(_version_label(v["version"]))}</small>'
             rows.append(_row(name, v, "version", f"s{i}v{j}"))
     if not report["strategies"]:
         rows.append('<p class="empty">当前截止时点暂无可统计的策略成交。</p>')
@@ -71,6 +75,7 @@ def _link(fill):
 
 
 def _rounds(view):
+    source_label = "脱敏成交" if view.get("redacted") else "原始成交"
     blocks = []
     options = []
     strategies = view["report"]["strategies"]
@@ -96,7 +101,7 @@ def _rounds(view):
                 value = cycle["realized_net_usd"]
                 width = float(abs(Fraction(value)) / scale)
                 side = "negative" if Fraction(value) < 0 else "positive"
-                label = f'{s["strategy_id"]} · v{s["versions"][j]["version"]}'
+                label = f'{s["strategy_id"]} · {_version_label(s["versions"][j]["version"])}'
                 bars.append(f"""<a class="bar" href="#s{i}v{j}"><span>{escape(label)}
                 {' · 持仓中' if not cycle['closed_at'] else ''}</span>
                 <span class="track {side}"><meter aria-label="相对盈亏幅度" value="{width}"></meter></span>
@@ -105,7 +110,7 @@ def _rounds(view):
         blocks.append(
             f"""<article class="round"><div class="pair"><b>{trade['symbol']} <small>{closed[:10]+' 平仓' if closed else '未平仓'}</small></b>
             <span>账户　{result}</span></div>{''.join(bars)}
-            <div class="links">原始成交　{links}</div></article>"""
+            <div class="links">{source_label}　{links}</div></article>"""
         )
     return f"""<section class="panel" id="rounds"><div class="heading"><h2>单轮盈亏拆解</h2>
         <select hidden id="choose" aria-label="选择账户交易轮次">{''.join(options)}</select></div>
@@ -118,6 +123,9 @@ def _review(view):
         return '<section class="panel" id="review"><div class="heading"><h2>复核记录</h2></div><p class="empty">本次导出未关联分配案件。</p></section>'
     state = record["state"]
     status = "审批已过期" if record["approval_expired"] else _STATUS[state["status"]]
+    clock = "操作顺序 · 不验证当前审批时效" if view.get("redacted") else "导出时状态 / UTC"
+    if view.get("redacted") and state["status"] == "approved":
+        status = "已复核 · 当前时效未验"
     events = []
     for event in record["events"]:
         cmd = event["command"]
@@ -134,7 +142,7 @@ def _review(view):
         <time>{event['at'][:19].replace('T',' ')}</time></summary><p>{escape(cmd['note'])}</p>
         {extra}<code>事件 SHA256　{event['head']}</code></details>""")
     return f"""<section class="panel" id="review"><div class="heading"><h2>复核记录</h2><span class="badge">{status}</span></div>
-    <div class="timeline"><small>案件 {escape(record["case_id"])}　·　清单第 {state['revision']} 版　·　导出时状态 / UTC</small>
+    <div class="timeline"><small>案件 {escape(record["case_id"])}　·　清单第 {state['revision']} 版　·　{clock}</small>
     {''.join(events)}</div></section>"""
 
 
@@ -192,6 +200,7 @@ def _run_links(view):
 
 
 def _fills(view):
+    source_label = "脱敏成交" if view.get("redacted") else "原始成交"
     rows = []
     linked = _run_links(view)
     comparisons = {}
@@ -211,7 +220,7 @@ def _fills(view):
         links = []
         for link in f["links"]:
             key = (link["strategy_id"], link["version"])
-            name = escape(f"{key[0]} · v{key[1]}")
+            name = escape(f"{key[0]} · {_version_label(key[1])}")
             if f["id"] not in pending:
                 name = f'<a href="#{addresses[key]}">{name}</a>'
             links.append(
@@ -227,7 +236,7 @@ def _fills(view):
             <small>CSV 第 {f['line']} 行　·　{escape(f['time'])}</small></summary>
             <code>{escape(f['raw'])}</code>{''.join(links)}</details>""")
     r = view["report"]
-    return f"""<section class="panel" id="fills"><div class="heading"><h2>原始成交</h2><a href="#comparison">返回对照 ↑</a></div>
+    return f"""<section class="panel" id="fills"><div class="heading"><h2>{source_label}</h2><a href="#comparison">返回对照 ↑</a></div>
     {''.join(rows)}<details class="fill"><summary>核对文件摘要</summary>
     <code>成交 SHA256　{r['account']['source_sha256']}</code><code>分配清单 SHA256　{r['manifest_sha256']}</code></details></section>"""
 
@@ -249,6 +258,11 @@ def _instructions(view):
 def _supplement(view):
     if not view["gaps"]:
         return ""
+    if view.get("redacted"):
+        gaps = "".join(
+            f'<p>{_link(view["fills"][key])}　缺 {gap["missing"]} 股</p>' for key, gap in view["gaps"].items()
+        )
+        return f'<section class="panel" id="supplement"><div class="heading"><h2>归因待补证</h2></div><div class="foot">{gaps}请原记录保管人补证后重新导出。</div></section>'
     doc = view["editable"]
     forms = []
     for identity, gap in view["gaps"].items():
@@ -303,6 +317,9 @@ def _performance(view):
     body = f"""{_comparison(r)}<div class="split">{_rounds(view)}{_review(view)}</div>
         {_supplement(view)}{_versions(view)}{_fills(view)}"""
     foot = f"已排除截止时间后的 {a['coverage']['excluded_later_rows']} 条成交。历史范围取决于导入原件。"
+    if view.get("redacted"):
+        alert = alert.replace("补交分配 ↗", "查看缺口 ↗")
+        foot = "范围仅限脱敏包内成交。原始账户、订单完整性、人员身份与盘中时机未核验。"
     return badge, cutoff, alert, body, foot
 
 
@@ -311,7 +328,7 @@ def render(view):
     mode = _MODES[r.get("mode", "paper")]
     nav = deviation = monitor = cutoff = alert = body = foot = ""
     badge = '<span class="badge">仅运行记录</span>'
-    if view["monitor"]:
+    if view["monitor"] and not view.get("redacted"):
         nav = '<a href="#monitor">运行监控</a>'
         monitor = panel(view)
     if view["deviation"]:
@@ -319,19 +336,27 @@ def render(view):
         deviation = deviation_panel(view)
     if view["report"]:
         badge, cutoff, alert, body, foot = _performance(view)
-        label = "绩效对照" if monitor else "策略总览"
+        label = "绩效对照" if monitor or deviation else "策略总览"
         nav += f'<a href="#comparison">{label}</a><a href="#fills">成交追溯</a><a href="#review">复核记录</a>'
+    title = "策略总览"
+    identity = f"账户 {escape(r['account_id'])}　/　组合 {escape(r['portfolio_id'])}"
+    if view.get("redacted"):
+        title = "脱敏复核"
+        check = "已匹配指定摘要" if view.get("pinned") else "未核对外部摘要"
+        identity = f"离线复算通过 · {check}。代号仅在包内有效，成交仅保留交易日和顺序，零点为占位时间。"
+        if view.get("bundle_sha256"):
+            foot += f'<br>ZIP SHA256　{view["bundle_sha256"]}'
     css = (_FILES / "strategy_overview.css").read_text(encoding="utf-8")
     js = (_FILES / "strategy_overview.js").read_text(encoding="utf-8")
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{_hash(css)}'; script-src 'sha256-{_hash(js)}'; form-action 'none'; base-uri 'none'">
-    <title>策略总览 · {escape(r['portfolio_id'])}</title><style>{css}</style></head>
+    <title>{title} · {escape(r['portfolio_id'])}</title><style>{css}</style></head>
     <body id="top"><header><div class="wrap"><a class="brand" href="#top"><i></i>Rix Journal</a>
     <nav>{nav}</nav>
     <span class="mode">{mode}</span></div></header>
-    <main class="wrap"><div class="intro"><div><h1>策略总览</h1>{badge}
-    <p>账户 {escape(r['account_id'])}　/　组合 {escape(r['portfolio_id'])}</p></div>
+    <main class="wrap"><div class="intro"><div><h1>{title}</h1>{badge}
+    <p>{identity}</p></div>
     {cutoff}</div>
     {alert}{deviation}{monitor}{body}
     <footer>{foot}<a href="#top">回到顶部 ↑</a></footer>
