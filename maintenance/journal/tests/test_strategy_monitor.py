@@ -145,7 +145,7 @@ def test_six_histories_two_verified_fills_one_performance_sample(demo):
     assert view["report"] == plain["report"] and plain["report"]["attributed"]["history"]["count"] == 1
     html = render(view).decode()
     assert "恢复后 · 2026-01-07" in html and "最低价 ≤ 98.00" in html and "收盘价 ≤ 99.00" in html
-    assert html.count('href="#run-') == 4
+    assert html.count('href="#run-') == 5  # four fill links plus the rule comparison
     earlier = build(**{**demo, "as_of": "2026-01-08 00:00:01"})
     full = next(r for r in earlier["monitor"]["rows"] if r["run_id"] == "full")
     assert full["shares"] == 0 and full["verified_fills"] == ["full.1"]

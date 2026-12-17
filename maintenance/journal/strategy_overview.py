@@ -18,6 +18,7 @@ from .exception_cases import _read
 from .review_bundle import _publish_new_file
 from .strategy_attribution import attribution
 from .strategy_monitor import monitor
+from .strategy_deviation import analyze
 
 
 def _verify_case(record, report, options):
@@ -88,7 +89,7 @@ def build(
             x is not None for x in (desk, key, case_id, head, expected_manifest_sha256, as_of, time_zone)
         ):
             raise ValueError("performance options require source and manifest")
-        return dict(report=None, record=None, monitor=monitor(lifecycle, lifecycle_head))
+        return dict(report=None, record=None, deviation=None, monitor=monitor(lifecycle, lifecycle_head))
     if source is None or manifest is None or not (as_of and time_zone and opening_flat):
         raise ValueError("provide source, manifest, --as-of, --time-zone and --opening-flat for performance")
     options = dict(as_of=as_of, time_zone=time_zone)
@@ -150,9 +151,11 @@ def build(
             for trade in version["closed"] + version["open"]:
                 group = lookup[trade["fills"][0]["id"]]
                 group["portions"].append(dict(strategy=i, version=j, trade=trade))
+    snapshot = monitor(lifecycle, lifecycle_head, report, fills)
     return dict(
         report=report,
-        monitor=monitor(lifecycle, lifecycle_head, report, fills),
+        monitor=snapshot,
+        deviation=analyze(snapshot, report, runs, fills),
         record=record,
         affected=affected,
         rounds=rounds,
@@ -204,6 +207,7 @@ def main():
             json.dumps(
                 dict(
                     coverage=report["coverage"] if report else None,
+                    deviation=overview["deviation"]["counts"] if overview["deviation"] else None,
                     source_sha256=report["account"]["source_sha256"] if report else None,
                     manifest_sha256=report["manifest_sha256"] if report else None,
                     lifecycle_heads=overview["monitor"]["heads"] if overview["monitor"] else None,

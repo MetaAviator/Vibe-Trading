@@ -12,6 +12,11 @@ from .strategy_card import Version, digest, encode
 from .trade_performance import _fixed
 
 
+def execution_stamp(fill, index):
+    """UTC seconds preserve order only. They are not market timestamps."""
+    return f"{fill['date']} 00:00:0{index}"
+
+
 @dataclass
 class Run:
     run_id: str
@@ -184,7 +189,7 @@ class Run:
         decision_id = digest(encode(self.spec.decision))
         for i, f in enumerate(self.fills, 1):
             execution = f"{self.run_id}.{i}"
-            stamp = f"{f['date']} 00:00:0{i}"
+            stamp = execution_stamp(f, i)
             price = Fraction(f["price_cents"], 100)
             qty = f["shares"]
             line = (

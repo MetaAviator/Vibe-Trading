@@ -48,7 +48,7 @@ def _tags(row):
     return tags
 
 
-def _item(row, idx, view):
+def _item(row, idx, view, comparison):
     tags = _tags(row)
     status = "".join(f'<span class="state {tag}">{_LABELS[tag]}</span>' for tag in tags)
     position = f'{row["shares"]} 股' if row["shares"] is not None else "—"
@@ -63,6 +63,8 @@ def _item(row, idx, view):
         for identity in row["verified_fills"]:
             fill = view["fills"][identity]
             links += f'<a class="chip" href="#fill-{fill["line"]}">{escape(identity)} ↗</a>'
+        if comparison is not None:
+            links += f'<a class="chip" href="#execution-{comparison}">执行对照 ↗</a>'
         if not links:
             links = "<small>未关联成交</small>"
     run = escape(row["run_id"] or "未创建运行")
@@ -84,13 +86,18 @@ def panel(view):
         count = sum(tag in _tags(row) for row in rows)
         if count:
             options.append(f'<option value="{tag}">{_LABELS[tag]} · {count}</option>')
-    items = "".join(_item(row, idx, view) for idx, row in enumerate(rows))
+    comparisons = (
+        {item["monitor_index"]: i for i, item in enumerate(view["deviation"]["items"])}
+        if view["deviation"]
+        else {}
+    )
+    items = "".join(_item(row, idx, view, comparisons.get(idx)) for idx, row in enumerate(rows))
     note = "仅链接绩效截止前已核对原行和分配的成交。" if view["report"] else "本页未导入绩效资料。"
     return f"""<section class="panel monitor" id="monitor">
         <div class="heading"><h2>运行监控</h2><div class="tools">{len(monitor["heads"])} 个策略
         <select id="run-filter" aria-label="按运行或版本状态筛选" hidden>
         <option value="">全部记录 · {len(rows)}</option>{''.join(options)}</select></div></div>
-        <p class="scope">历史模拟 · 导出时快照　每次运行独立记录持仓，需手动推进。{note}</p>
+        <p class="scope">历史模拟 · 导出时快照　持仓取自每次独立的规则回放，需手动推进。{note}</p>
         <div class="watch-grid watch-labels"><span>策略 / 运行</span><span>运行状态</span><span>持仓</span>
         <span>最近检查 · UTC</span><span>下一触发条件 · USD</span></div>{items}
         <p class="foot">最近检查取最后一次成功推进的时间。暂停期间不检查，终止、失败、归档及停用保留原持仓。收盘失效只记录判断。</p></section>"""

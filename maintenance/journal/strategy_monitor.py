@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from .strategy_history import read
+from .strategy_deviation import benchmark
 
 
 def _audit(event):
@@ -77,10 +78,11 @@ def monitor(paths, heads, report=None, fills=None):
             raise ValueError("duplicate lifecycle strategy")
         anchors[strategy] = hist.head
         for row in _rows(hist):
-            if fills and row["run_id"]:
+            if report and row["run_id"]:
                 run = hist.runs[row["run_id"]]
+                row["benchmark"] = benchmark(run, report["account"]["as_of"])
                 for raw, expected in run.execution_rows():
-                    fill = fills.get(expected["execution_id"])
+                    fill = fills.get(expected["execution_id"]) if fills else None
                     if not fill or fill["raw"] != raw or len(fill["links"]) != 1:
                         continue
                     link = fill["links"][0]

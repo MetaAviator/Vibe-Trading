@@ -10,6 +10,7 @@ from shlex import quote
 
 from .case_receipt import _ACTIONS, _STATUS, _describe
 from .monitor_receipt import panel
+from .deviation_receipt import panel as deviation_panel
 
 _FILES = Path(__file__).parent
 _MODES = {"synthetic": "合成演练", "paper": "模拟交易", "backtest": "历史回测"}
@@ -193,6 +194,13 @@ def _run_links(view):
 def _fills(view):
     rows = []
     linked = _run_links(view)
+    comparisons = {}
+    if view["deviation"]:
+        for i, item in enumerate(view["deviation"]["items"]):
+            for identity in item["ids"]:
+                comparisons[identity, item["run_id"]] = (
+                    f'<a class="chip" href="#execution-{i}">执行偏离 ↗</a>'
+                )
     addresses = {
         (s["strategy_id"], v["version"]): f"s{i}v{j}"
         for i, s in enumerate(view["report"]["strategies"])
@@ -208,7 +216,7 @@ def _fills(view):
                 name = f'<a href="#{addresses[key]}">{name}</a>'
             links.append(
                 f"""<p>清单 #{link['index']}　{name}　{escape(link['quantity'])} 股
-                运行 {linked.get(f["id"], escape(link["run_id"]))}　决定 {escape(link['decision_id'])}　订单 {escape(link['order_id'])}</p>"""
+                运行 {linked.get(f["id"], escape(link["run_id"]))}　决定 {escape(link['decision_id'])}　订单 {escape(link['order_id'])} {comparisons.get((f["id"],link["run_id"]), "")}</p>"""
             )
         if f["id"] in view["affected"]:
             links.append('<a class="chip" href="#review">查看复核记录 ↗</a>')
@@ -301,11 +309,14 @@ def _performance(view):
 def render(view):
     r = view["report"] or view["monitor"]
     mode = _MODES[r.get("mode", "paper")]
-    nav = monitor = cutoff = alert = body = foot = ""
+    nav = deviation = monitor = cutoff = alert = body = foot = ""
     badge = '<span class="badge">仅运行记录</span>'
     if view["monitor"]:
         nav = '<a href="#monitor">运行监控</a>'
         monitor = panel(view)
+    if view["deviation"]:
+        nav = '<a href="#deviation">执行偏离</a>' + nav
+        deviation = deviation_panel(view)
     if view["report"]:
         badge, cutoff, alert, body, foot = _performance(view)
         label = "绩效对照" if monitor else "策略总览"
@@ -322,6 +333,6 @@ def render(view):
     <main class="wrap"><div class="intro"><div><h1>策略总览</h1>{badge}
     <p>账户 {escape(r['account_id'])}　/　组合 {escape(r['portfolio_id'])}</p></div>
     {cutoff}</div>
-    {alert}{monitor}{body}
+    {alert}{deviation}{monitor}{body}
     <footer>{foot}<a href="#top">回到顶部 ↑</a></footer>
     </main><script>{js}</script></body></html>""".encode()
