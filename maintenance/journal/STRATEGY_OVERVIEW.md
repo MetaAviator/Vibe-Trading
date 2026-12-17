@@ -40,3 +40,31 @@ python3.12 -BS -m maintenance.journal.strategy_overview \
 - 省略 desk、case-id、key 三项可单独统计。关联时读取一个本地分配案件，从保存的原件重放事件。成交摘要、截止秒、时区和最新分配清单必须匹配。可用 --head 与 --expected-manifest-sha256 指定独立保留的事件摘要和清单摘要。复核记录反映导出时状态，绩效按成交时点统计。
 - 胜率按盈利笔数除以平仓样本数，持平计入分母。赔率按平均盈利除以平均亏损绝对值。按策略版本独立记录从空仓到清仓的完整交易，按最终平仓日归窗。策略合计重算全部可用样本。费用为这些样本的已实现费用。未平仓单独列出，历史跨度取决于导入原件。
 - 页面保留原始成交行、运行和决定标识、分配及关联复核说明。启用补证编辑时包含原分配清单。请按原始资料的权限保管文件。静态 HTML 供本机查阅，审批有效期以案件系统当前判定为准。
+
+## 接入运行监控
+
+从仓库根目录生成双策略 AAA 演练，使用新目录。
+
+~~~sh
+python3.12 -BS -m maintenance.journal.examples.monitor_trial private-journal/watch
+~~~
+
+打开 private-journal/watch/monitor.html，默认展示全部六次独立模拟。beta 的 daily 与 hold 各保留 50 股。前者下一交易日为 1 月 8 日，后者暂停在首日，恢复后检查 1 月 7 日。展开 failed 可见失败说明。筛选已停用，可见 alpha 的 early 虽已终止并归档，仍保留 50 股。筛选按状态标签匹配，一行可同时命中多个标签。
+
+演练只导入 alpha 的 full 成交用于绩效。点击 full.2 查看原始卖出记录，再从运行链接回到检查历史。其他独立模拟没有合并进绩效或账户持仓。用以下命令重建，省略成交文件和全部绩效参数时可只查看运行记录。
+
+~~~sh
+D=private-journal/watch
+python3.12 -BS -m maintenance.journal.strategy_overview \
+  "$D/full/fills.csv" "$D/full/allocations.json" \
+  --opening-flat --time-zone UTC --as-of "2026-01-08 23:59:59" \
+  --lifecycle "$D/desk" --lifecycle "$D/beta" --output-html "$D/combined.html"
+
+python3.12 -BS -m maintenance.journal.strategy_overview \
+  --lifecycle "$D/beta" --output-html "$D/status.html"
+~~~
+
+- 每个 --lifecycle 指向一个[策略目录](STRATEGY_LIFECYCLE.md)，可以包含多个版本。每个策略只选一份历史，各目录须属于同一账户及组合。可按目录顺序为每个目录各传一次 --lifecycle-head，使用独立保存的摘要检查历史回退。分配案件的 --desk 和 --head 仍单独使用。
+- 监控按导出时各目录的最新记录重放，记录各自的历史摘要。最近检查取成功推进交易日的操作时间（UTC）。确认、暂停、恢复和归档不刷新它。尚未启动的版本持仓显示 —，已启动但未持仓显示 0 股。下一条件取自模拟器，暂停时仅展示恢复后的条件。失败由操作者登记。无定时任务、自动刷新或真实交易。推进后导出新文件查看。
+- 绩效按原成交的截止秒统计。与监控同页时仅支持 paper 模式及 UTC。绩效截止日早于模拟进度时，两处持仓可能不同。只有截止范围内的原始 CSV 行与运行导出一致，且唯一分配的策略、版本、运行、数量、决定及订单均吻合，才提供双向链接。未关联成交可能是未导入、未成交、超出截止范围或证据不匹配。监控不修改绩效归因。
+- 页面包含操作者、操作时间和说明，按原始记录权限保存。涉及真实账户的数据不在本演练范围内。

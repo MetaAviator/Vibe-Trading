@@ -23,9 +23,29 @@ if (rounds.length > 1) {
   selectRound();
 }
 
+const runFilter = document.querySelector("#run-filter");
+const runs = document.querySelectorAll(".watch");
+function filterRuns() {
+  runs.forEach(row => {
+    row.hidden = !!runFilter.value && !row.dataset.states.split(" ").includes(runFilter.value);
+  });
+}
+if (runFilter) {
+  runFilter.hidden = false;
+  runFilter.addEventListener("change", filterRuns);
+  filterRuns();
+}
+
 function followLink() {
   const target = document.getElementById(location.hash.slice(1));
   if (!target) return;
+  if (target.matches(".watch")) {
+    if (target.hidden) {
+      runFilter.value = "";
+      filterRuns();
+    }
+    target.querySelector("details").open = true;
+  }
   if (target.matches("details")) target.open = true;
   if (target.matches(".bookgroup, #versions")) {
     target.querySelectorAll("details").forEach(detail => { detail.open = true; });

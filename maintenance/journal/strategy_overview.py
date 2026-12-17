@@ -1,4 +1,4 @@
-"""Build a single-cutoff strategy overview from the journal's original evidence."""
+"""Export strategy performance at one cutoff, paper histories, or both to offline HTML."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from .case_store import process
 from .exception_cases import _read
 from .review_bundle import _publish_new_file
 from .strategy_attribution import attribution
+from .strategy_monitor import monitor
 
 
 def _verify_case(record, report, options):
@@ -68,18 +69,28 @@ def _decimal(value):
 
 
 def build(
-    source: bytes,
-    manifest: bytes,
+    source: bytes | None = None,
+    manifest: bytes | None = None,
     *,
-    as_of: str,
-    time_zone: str,
-    opening_flat: bool,
+    as_of: str | None = None,
+    time_zone: str | None = None,
+    opening_flat: bool = False,
+    lifecycle=(),
+    lifecycle_head=(),
     desk: Path | None = None,
     case_id: str | None = None,
     key: bytes | None = None,
     head: str | None = None,
     expected_manifest_sha256: str | None = None,
 ):
+    if source is None and manifest is None and lifecycle:
+        if opening_flat or any(
+            x is not None for x in (desk, key, case_id, head, expected_manifest_sha256, as_of, time_zone)
+        ):
+            raise ValueError("performance options require source and manifest")
+        return dict(report=None, record=None, monitor=monitor(lifecycle, lifecycle_head))
+    if source is None or manifest is None or not (as_of and time_zone and opening_flat):
+        raise ValueError("provide source, manifest, --as-of, --time-zone and --opening-flat for performance")
     options = dict(as_of=as_of, time_zone=time_zone)
     report = attribution(
         source,
@@ -141,6 +152,7 @@ def build(
                 group["portions"].append(dict(strategy=i, version=j, trade=trade))
     return dict(
         report=report,
+        monitor=monitor(lifecycle, lifecycle_head, report, fills),
         record=record,
         affected=affected,
         rounds=rounds,
@@ -152,12 +164,22 @@ def build(
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("source", type=Path)
-    p.add_argument("manifest", type=Path)
-    p.add_argument("--opening-flat", action="store_true", required=True)
-    p.add_argument("--as-of", required=True)
-    p.add_argument("--time-zone", required=True)
+    p.add_argument("source", type=Path, nargs="?")
+    p.add_argument("manifest", type=Path, nargs="?")
+    p.add_argument("--opening-flat", action="store_true")
+    p.add_argument("--as-of")
+    p.add_argument("--time-zone")
     p.add_argument("--expected-manifest-sha256")
+    p.add_argument(
+        "--lifecycle",
+        type=Path,
+        action="append",
+        default=[],
+        help="paper strategy directory, repeat for more strategies",
+    )
+    p.add_argument(
+        "--lifecycle-head", action="append", default=[], help="pin each history in directory order"
+    )
     p.add_argument("--desk", type=Path)
     p.add_argument("--key", type=Path)
     p.add_argument("--case-id")
@@ -181,9 +203,10 @@ def main():
         print(
             json.dumps(
                 dict(
-                    coverage=report["coverage"],
-                    source_sha256=report["account"]["source_sha256"],
-                    manifest_sha256=report["manifest_sha256"],
+                    coverage=report["coverage"] if report else None,
+                    source_sha256=report["account"]["source_sha256"] if report else None,
+                    manifest_sha256=report["manifest_sha256"] if report else None,
+                    lifecycle_heads=overview["monitor"]["heads"] if overview["monitor"] else None,
                     head=record["state"]["head"] if record else None,
                     html_sha256=sha256(page).hexdigest(),
                 ),
@@ -193,6 +216,8 @@ def main():
         return 0
     except (
         ValueError,
+        KeyError,
+        TypeError,
         OSError,
         ArithmeticError,
         csv.Error,

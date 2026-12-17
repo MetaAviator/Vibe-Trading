@@ -9,6 +9,7 @@ from pathlib import Path
 from shlex import quote
 
 from .case_receipt import _ACTIONS, _STATUS, _describe
+from .monitor_receipt import panel
 
 _FILES = Path(__file__).parent
 _MODES = {"synthetic": "合成演练", "paper": "模拟交易", "backtest": "历史回测"}
@@ -138,6 +139,7 @@ def _review(view):
 
 def _versions(view):
     books = []
+    linked = _run_links(view)
     for i, s in enumerate(view["report"]["strategies"]):
         versions = []
         for j, v in enumerate(s["versions"]):
@@ -156,7 +158,7 @@ def _versions(view):
                 for f in cycle["fills"]:
                     traces.append(
                         f"""<div>{_link(f)}　{'买入' if f['side']=='buy' else '卖出'} {escape(f['quantity'])} 股
-                        <small>运行 {escape(f['run_id'])}　决定 {escape(f['decision_id'])}　订单 {escape(f['order_id'])}</small></div>"""
+                        <small>运行 {linked.get(f["id"], escape(f["run_id"]))}　决定 {escape(f['decision_id'])}　订单 {escape(f['order_id'])}</small></div>"""
                     )
                 review = (
                     '<a href="#review">关联复核 ↗</a>'
@@ -178,8 +180,19 @@ def _versions(view):
         {''.join(books) or '<p class="empty">暂无可追溯的完整分配。</p>'}</section>"""
 
 
+def _run_links(view):
+    if not view["monitor"]:
+        return {}
+    return {
+        fill_id: f'<a href="#run-{idx}">{escape(row["run_id"])} · 运行记录 ↗</a>'
+        for idx, row in enumerate(view["monitor"]["rows"])
+        for fill_id in row["verified_fills"]
+    }
+
+
 def _fills(view):
     rows = []
+    linked = _run_links(view)
     addresses = {
         (s["strategy_id"], v["version"]): f"s{i}v{j}"
         for i, s in enumerate(view["report"]["strategies"])
@@ -195,7 +208,7 @@ def _fills(view):
                 name = f'<a href="#{addresses[key]}">{name}</a>'
             links.append(
                 f"""<p>清单 #{link['index']}　{name}　{escape(link['quantity'])} 股
-                运行 {escape(link['run_id'])}　决定 {escape(link['decision_id'])}　订单 {escape(link['order_id'])}</p>"""
+                运行 {linked.get(f["id"], escape(link["run_id"]))}　决定 {escape(link['decision_id'])}　订单 {escape(link['order_id'])}</p>"""
             )
         if f["id"] in view["affected"]:
             links.append('<a class="chip" href="#review">查看复核记录 ↗</a>')
@@ -263,12 +276,10 @@ def _hash(raw):
     return b64encode(sha256(raw.encode()).digest()).decode()
 
 
-def render(view):
+def _performance(view):
     r = view["report"]
     a = r["account"]
     c = r["coverage"]
-    css = (_FILES / "strategy_overview.css").read_text(encoding="utf-8")
-    js = (_FILES / "strategy_overview.js").read_text(encoding="utf-8")
     badge = f"""<span class="badge">已归因 {c['attributed_rows']} / {c['included_rows']} 条成交</span>"""
     alert = ""
     if view["gaps"]:
@@ -280,17 +291,37 @@ def render(view):
         <a class="action" href="#supplement">补交分配 ↗</a></aside>"""
     elif not c["included_rows"]:
         badge = '<span class="badge caution">截止前无成交</span>'
+    cutoff = f"""<div class="asof"><small>{'绩效截止时点' if view["monitor"] else '统一截止时点'}</small><b>{escape(a['as_of'])}　{escape(a['time_zone'])}</b></div>"""
+    body = f"""{_comparison(r)}<div class="split">{_rounds(view)}{_review(view)}</div>
+        {_supplement(view)}{_versions(view)}{_fills(view)}"""
+    foot = f"已排除截止时间后的 {a['coverage']['excluded_later_rows']} 条成交。历史范围取决于导入原件。"
+    return badge, cutoff, alert, body, foot
+
+
+def render(view):
+    r = view["report"] or view["monitor"]
+    mode = _MODES[r.get("mode", "paper")]
+    nav = monitor = cutoff = alert = body = foot = ""
+    badge = '<span class="badge">仅运行记录</span>'
+    if view["monitor"]:
+        nav = '<a href="#monitor">运行监控</a>'
+        monitor = panel(view)
+    if view["report"]:
+        badge, cutoff, alert, body, foot = _performance(view)
+        label = "绩效对照" if monitor else "策略总览"
+        nav += f'<a href="#comparison">{label}</a><a href="#fills">成交追溯</a><a href="#review">复核记录</a>'
+    css = (_FILES / "strategy_overview.css").read_text(encoding="utf-8")
+    js = (_FILES / "strategy_overview.js").read_text(encoding="utf-8")
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{_hash(css)}'; script-src 'sha256-{_hash(js)}'; form-action 'none'; base-uri 'none'">
     <title>策略总览 · {escape(r['portfolio_id'])}</title><style>{css}</style></head>
     <body id="top"><header><div class="wrap"><a class="brand" href="#top"><i></i>Rix Journal</a>
-    <nav><a href="#comparison">策略总览</a><a href="#fills">成交追溯</a><a href="#review">复核记录</a></nav>
-    <span class="mode">{_MODES[r['mode']]}</span></div></header>
+    <nav>{nav}</nav>
+    <span class="mode">{mode}</span></div></header>
     <main class="wrap"><div class="intro"><div><h1>策略总览</h1>{badge}
     <p>账户 {escape(r['account_id'])}　/　组合 {escape(r['portfolio_id'])}</p></div>
-    <div class="asof"><small>统一截止时点</small><b>{escape(a['as_of'])}　{escape(a['time_zone'])}</b></div></div>
-    {alert}{_comparison(r)}<div class="split">{_rounds(view)}{_review(view)}</div>
-    {_supplement(view)}{_versions(view)}{_fills(view)}
-    <footer>已排除截止时间后的 {a['coverage']['excluded_later_rows']} 条成交。历史范围取决于导入原件。<a href="#top">回到顶部 ↑</a></footer>
+    {cutoff}</div>
+    {alert}{monitor}{body}
+    <footer>{foot}<a href="#top">回到顶部 ↑</a></footer>
     </main><script>{js}</script></body></html>""".encode()

@@ -12,7 +12,7 @@ from .replay_thesis_evidence import _read_object
 from .strategy_card import Version, digest, encode, validate
 from .strategy_simulation import Run
 
-ACTIONS = ("confirm", "start", "step", "pause", "resume", "terminate", "archive", "retire")
+ACTIONS = ("confirm", "start", "step", "pause", "resume", "terminate", "fail", "archive", "retire")
 
 
 def _need(ok, msg):
