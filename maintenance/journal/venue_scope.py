@@ -39,6 +39,7 @@ def main(argv=None):
     init = cmd.add_parser("init")
     init.add_argument("root", type=Path)
     init.add_argument("--venues", nargs="+", required=True)
+    init.add_argument("--sample", choices=("index", "identity"), default="index")
     init.add_argument("--starts", required=True)
     init.add_argument("--expires", required=True)
     cmd.add_parser("revoke").add_argument("root", type=Path)
@@ -56,7 +57,7 @@ def main(argv=None):
         if args.command == "init":
             from .examples.scope_samples import samples
 
-            sources = samples("index")
+            sources = samples(args.sample)
             if any(v not in sources for v in args.venues):
                 raise ValueError("unknown venue")
             venue_access.provision(

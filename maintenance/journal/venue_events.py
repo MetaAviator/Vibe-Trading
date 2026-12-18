@@ -65,6 +65,7 @@ def _identity(rows, trade, venue, when, cutoff):
     return dict(
         state="mapped",
         base_id=item["base_id"],
+        obtained_at=item["obtained_at"],
         asset_class=kind,
         quote=item["quote"],
         key="/".join((kind, item["base_id"], item["quote"])),
