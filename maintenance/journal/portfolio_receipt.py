@@ -91,7 +91,8 @@ def _source(key, item):
     <small>/sources/{key}</small><p>{text}</p></article>"""
 
 
-def render(data, key, cases):
+def render(data, key, cases, *, projected=False):
+    heading = "模拟调整后 · 未执行" if projected else "组合风控复核"
     css = Path(__file__).with_name("portfolio_receipt.css").read_text(encoding="utf-8")
     style_hash = b64encode(sha256(css.encode()).digest()).decode()
     tabs = "".join(
@@ -114,7 +115,7 @@ def render(data, key, cases):
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{style_hash}'; base-uri 'none'; form-action 'none'">
     <title>组合风控 · {escape(cases[key])} | Rix Journal</title><style>{css}</style>
     <main id="top"><header><div>RIX JOURNAL　/　模拟组合　·　demo / core</div>
-    <h1>组合风控复核</h1>截止 {data["as_of"]}　 ·　美元现货　 ·　仅供离线核对</header>
+    <h1>{heading}</h1>截止 {data["as_of"]}　 ·　美元现货　 ·　仅供离线核对</header>
     <nav aria-label="固定场景">{tabs}</nav>
     <section class="summary"><div><small>校验结论</small><b>{status}</b></div>
     <div><small>通过 / 超限 / 待核</small><b>{good} / {data["breaches"]} / {data["unknown"]}</b></div>
