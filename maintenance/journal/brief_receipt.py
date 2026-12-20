@@ -6,6 +6,7 @@ from hashlib import sha256
 from html import escape
 from pathlib import Path
 
+from .macro_receipt import panel
 from .portfolio_receipt import KINDS, LABELS, REASONS, _links, _money, _row, _source
 from .strategy_card import digest, encode
 from .trade_performance import _fixed
@@ -212,7 +213,7 @@ def render(data, key="brief", pages=None):
     <article class="focus"><b>本次关注</b>{_focus(data)}{warning}</article>
     <nav aria-label="简报目录"><a href="#books">策略绩效</a><a href="#preferences">风险偏好</a>
     <a href="#checks">固定风控</a><a href="#ledger">成交证据</a><a href="{key}.json">完整 JSON</a></nav>
-    <h2 id="books">当前持仓与策略绩效</h2>
+    {panel(data)}<h2 id="books">当前持仓与策略绩效</h2>
     <p>持仓来自独立快照，历史成交仅供复盘，无法据此还原当前持仓。按相同策略版本和最终平仓日统计。
     近 30 日自 {history["recent_start"]} 起。样本数按完整开平仓计算，赔率需同时有盈利与亏损样本。</p>
     <div class="grid">{_books(data)}</div>

@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from . import preference_store as memory
+from . import preference_store as memory, world_monitor
 from .brief_preferences import assess
 from .exception_cases import _read
 from .portfolio_limits import _utc, evaluate
@@ -75,13 +75,18 @@ def _history(source, manifest, risk, opening_flat):
     )
 
 
-def build(root, trader, snapshot, source, manifest, *, as_of, opening_flat):
+def build(root, trader, snapshot, source, manifest, *, as_of, opening_flat, macro=None):
     risk = evaluate(snapshot, as_of=as_of)
     history = _history(source, manifest, risk, opening_flat)
     profile = memory.read(root, trader, as_of=as_of)
     personal = assess(profile, risk)
     return dict(
-        schema="journal.trader-brief.v1", risk=risk, history=history, profile=profile, personal=personal
+        schema="journal.trader-brief.v1",
+        risk=risk,
+        history=history,
+        profile=profile,
+        personal=personal,
+        **({"macro": macro.at(as_of)} if macro else {}),
     )
 
 
@@ -107,6 +112,7 @@ def main(argv=None):
             for name in ("snapshot", "fills", "allocations", "output"):
                 sub.add_argument("--" + name, type=Path, required=True)
             sub.add_argument("--as-of", required=True)
+            world_monitor.options(sub)
             sub.add_argument("--opening-flat", action="store_true", required=True)
         elif action == "show":
             sub.add_argument("--as-of")
@@ -135,6 +141,7 @@ def main(argv=None):
                 _read(args["fills"]),
                 _read(args["allocations"]),
                 as_of=args["as_of"],
+                macro=world_monitor.load(args["macro"], args["macro_sha256"]),
                 opening_flat=args["opening_flat"],
             )
             export(args["output"], data)

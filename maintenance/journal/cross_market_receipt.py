@@ -5,9 +5,10 @@ from hashlib import sha256
 from html import escape
 from pathlib import Path
 
+from .macro_receipt import panel, source, missing
 from .scope_receipt import RES, STATUS
 
-KIND = dict(market="市场", announcement="公告", quote="行情", fx="汇率")
+KIND = dict(macro="宏观", market="市场", announcement="公告", quote="行情", fx="汇率")
 CLASS = dict(equity="股票", spot="数字资产")
 WHY = dict(
     missing="缺少可用证据",
@@ -87,6 +88,7 @@ def _fill(f, sources, originals):
         f'<div><a href="#source-{i}">{KIND[sources[i]["kind"]]} {i}</a>　{escape(sources[i]["detail"])}</div>'
         for i in ctx["events"]
     )
+    notes += missing(ctx.get("macro_gaps", {}))
     side = "买入" if t["side"] == "buy" else "卖出"
     identity = a["key"] if a["state"] == "mapped" else STATUS[a["state"]]
     return f"""<article class="trade" id="fill-{f["id"]}">
@@ -97,6 +99,8 @@ def _fill(f, sources, originals):
 
 
 def _source(e):
+    if e["kind"] == "macro":
+        return source(e, "source-")
     ref = e["ref"]
     return f"""<article id="source-{e["event_id"]}">
     <b>{KIND[e["kind"]]} {e["event_id"]}　{escape(e["target"])} · L{ref["line"]}–{ref["end"]}</b>
@@ -121,7 +125,9 @@ def render(data, key="result", cases=None):
     )
     originals = {}
     fills = "".join(_fill(f, data["evidence"], originals) for f in data["fills"])
-    sources = "".join(_source(e) for e in sorted(data["evidence"].values(), key=lambda e: e["ref"]["line"]))
+    sources = "".join(
+        _source(e) for e in sorted(data["evidence"].values(), key=lambda e: e["ref"].get("line", 0))
+    )
     totals = "　·　".join(_amount(s["net"], k) for k, s in data["native"].items())
     c = data["counts"]
     return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
@@ -135,12 +141,12 @@ def render(data, key="result", cases=None):
     <article class="result"><b>原币净收益　{totals or "待补证"}</b><p>可见费用　{_fees(data["visible_fees"])}</p>
     折算净收益　{_combined(data)}
     <div class="refs"><a href="#trades">逐笔关联</a><a href="#research">研究证据</a><a href="#raw">平台原行</a><a href="{key}.json">完整 JSON</a></div></article>
-    <h2>期末估值与净收益</h2>
+    {panel(data)}<h2>期末估值与净收益</h2>
     <p>模拟期初空仓。扣费前现金流加期末余量市值，再扣计价币费用。余量已扣基础资产费用，负费用为返佣。仅使用 24 小时内的可用价格与汇率。</p>
     <section>{"".join(_position(p) for p in data["positions"])}</section>
     <h2 id="trades">成交当时可见的事件与行情　<a href="#top">返回概览 ↑</a></h2>
-    <p>发生、公开、取得均不晚于成交。只列同一市场的事件、同一资产的公告及同一计价币的最新行情。关联不代表因果。</p>
+    <p>发生、公开、取得均不晚于成交。{"宏观为跨市场背景。" if "macro" in data else ""}只列同一市场的事件、同一资产的公告及同一计价币的最新行情。关联不代表因果。</p>
     <div class="grid">{fills}</div>
-    <h2 id="research">研究证据 · 模拟来源　<a href="#top">返回概览 ↑</a></h2><div class="grid">{sources}</div>
+    <h2 id="research">研究证据 · 模拟来源{'与宏观凭据' if 'macro' in data else ''}　<a href="#top">返回概览 ↑</a></h2><div class="grid">{sources}</div>
     <h2 id="raw">平台原始记录　<a href="#top">返回概览 ↑</a></h2><div class="grid">{"".join(originals.values())}</div>
     <footer>仅用于本机模拟复核。　<a href="#top">返回概览 ↑</a></footer></main></html>""".encode()
