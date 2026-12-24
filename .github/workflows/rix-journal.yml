@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Withhold decision scores when either trading session is missing
+        run: python -BS -m unittest -v maintenance.journal.tests.test_decision_card_gaps
       - name: Install the hash-locked offline verification environment
         run: python -m pip install --require-hashes -r maintenance/journal/requirements.lock
       - name: Run journal tests without network access
@@ -106,6 +108,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Withhold decision scores when either trading session is missing
+        run: python -BS -m unittest -v maintenance.journal.tests.test_decision_card_gaps
       - name: Download the evidence from Linux
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -162,6 +166,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Withhold decision scores when either trading session is missing
+        run: python -BS -m unittest -v maintenance.journal.tests.test_decision_card_gaps
       - name: Verify the public reader ZIP before installing dependencies
         run: |
           $starter = Join-Path $env:RUNNER_TEMP "starter"
@@ -177,6 +183,12 @@ jobs:
           PYTHONPATH: agent
         run: |
           & .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_review_bundle.py --disable-socket -q
+      - name: Verify replay evidence and both decision exercises on Windows
+        run: >-
+          & .\.venv-journal\Scripts\python.exe -m pytest
+          maintenance/journal/tests/test_replay_thesis_evidence.py
+          maintenance/journal/tests/test_decision_card_practice.py
+          --disable-socket -v
       - name: Generate and reopen the report with the documented commands
         run: |
           $env:PYTHONPATH = "agent"

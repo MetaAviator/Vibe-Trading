@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sys
 
+from .replay_session_calendar import _read, _verify_session_calendar
 from .replay_thesis_evidence import (
     _check_version,
     _day,
@@ -105,9 +106,27 @@ def fingerprint(card_bytes: bytes, decision_bytes: bytes) -> dict:
     )
 
 
+def _calendar_status(
+    review_bytes: bytes, cutoff: str, calendar: bytes | None, pin: str | None,
+) -> dict:
+    if calendar is None and pin is None:
+        return {"status": "unverified", "sha256": None, "reason": "no session calendar supplied"}
+    if calendar is None or pin is None:
+        return {"status": "insufficient_evidence", "sha256": None,
+                "reason": "provide both a session calendar and its recorded SHA256"}
+    # Only a calendar failure can withhold a score. Core evidence errors must still abort.
+    observations = _read_object(review_bytes, "review")["observations"]
+    try:
+        digest = _verify_session_calendar(calendar, pin, cutoff, observations)
+    except ValueError as error:
+        return {"status": "insufficient_evidence", "sha256": None, "reason": str(error)}
+    return {"status": "verified", "sha256": digest, "reason": None}
+
+
 def review_card(
     card_bytes: bytes, review_bytes: bytes, snapshot: bytes, *, expected_card_sha256: str,
-    expected_review_sha256: str | None = None,
+    expected_review_sha256: str | None = None, session_calendar: bytes | None = None,
+    expected_calendar_sha256: str | None = None,
 ) -> dict:
     _match_digest(sha256(card_bytes).hexdigest(), expected_card_sha256, "card")
     card = _card(card_bytes)
@@ -125,25 +144,30 @@ def review_card(
         card_bytes, card, cutoff=window["cutoff"], sessions=parameters["sessions"],
         threshold=parameters["invalidation_cents"],
     )
+    calendar = _calendar_status(review_bytes, window["cutoff"], session_calendar, expected_calendar_sha256)
     first = window["first_observation"]
-    triggered = run["result"]["invalidated_on"] == first
     simulation = run["result"]["simulation"]
     fills = simulation["fills"]
-    open_at_first_close = bool(fills) and not any(
-        fill["side"] == "SELL" and fill["date"] == first for fill in fills
-    )
-    expected = first if triggered and open_at_first_close else None
     actual = simulation["exit_requested_on"]
-    adherence = "not_applicable"
-    if open_at_first_close:
-        adherence = "followed" if actual == expected else "deviated"
+    triggered = open_at_first_close = expected = None
+    adherence = calendar["status"]
+    if adherence == "verified":
+        triggered = run["result"]["invalidated_on"] == first
+        open_at_first_close = bool(fills) and not any(
+            fill["side"] == "SELL" and fill["date"] == first for fill in fills
+        )
+        expected = first if triggered and open_at_first_close else None
+        adherence = "not_applicable"
+        if open_at_first_close:
+            adherence = "followed" if actual == expected else "deviated"
     if simulation["shares_at_horizon"]:
         pnl_kind = "marked"
     else:
         pnl_kind = "realized" if fills else "no_entry"
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "kind": "replay_decision_card_review",
+        "session_calendar": calendar,
         **context,
         "replay_evidence": {
             "case_id": run["instrument"]["case_id"], "snapshot_sha256": run["source"]["snapshot_sha256"],
@@ -164,6 +188,50 @@ def review_card(
     }
 
 
+def _review_case(folder: Path, item: dict) -> dict:
+    required = {"card", "review", "snapshot", "expected_card_sha256"}
+    optional = {"expected_review_sha256", "session_calendar", "expected_calendar_sha256"}
+    if not isinstance(item, dict) or not required <= item.keys() <= required | optional:
+        raise ValueError("invalid review inputs")
+    for name, value in item.items():
+        _text(value, name)
+    return review_card(
+        _read(folder / item["card"]), _read(folder / item["review"]), _read(folder / item["snapshot"]),
+        expected_card_sha256=item["expected_card_sha256"], expected_review_sha256=item.get("expected_review_sha256"),
+        session_calendar=_read(folder / item["session_calendar"]) if "session_calendar" in item else None,
+        expected_calendar_sha256=item.get("expected_calendar_sha256"),
+    )
+
+
+def summarize(manifest: Path) -> dict:
+    """Recompute original evidence for each decision instead of importing prior scores."""
+    data = _object(_read_object(_read(manifest), "manifest"), {"reviews"}, "manifest")
+    if not isinstance(data["reviews"], list) or not data["reviews"]:
+        raise ValueError("provide a non-empty list of reviews")
+    counts = dict.fromkeys(
+        ("followed", "deviated", "not_triggered", "not_applicable", "unverified", "insufficient_evidence"), 0,
+    )
+    seen = set()
+    for index, item in enumerate(data["reviews"], 1):
+        try:
+            result = _review_case(manifest.parent, item)
+        except (ValueError, OSError) as error:
+            raise ValueError(f"review {index}: {error}") from error
+        if result["decision_sha256"] in seen:
+            raise ValueError(f"review {index}: duplicate decision, include only the recorded action")
+        seen.add(result["decision_sha256"])
+        process = result["process"]
+        category = process["adherence"]
+        if category in ("followed", "deviated") and not process["trigger_observed"]:
+            category = "not_triggered"
+        counts[category] += 1
+    opportunities = counts["followed"] + counts["deviated"]
+    return {
+        "reviews": len(seen), "counts": counts, "opportunities": opportunities,
+        "adherence_rate": counts["followed"] / opportunities if opportunities else None,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -178,15 +246,23 @@ def main() -> int:
     review.add_argument("--snapshot", type=Path, required=True)
     review.add_argument("--expected-card-sha256", required=True)
     review.add_argument("--expected-review-sha256")
+    review.add_argument("--session-calendar", type=Path, help="Independent JSON array of session dates")
+    review.add_argument("--expected-calendar-sha256", help="Separately recorded session calendar SHA256")
+    summary = commands.add_parser("summarize", help="recompute a manifest of decisions and count triggered exits")
+    summary.add_argument("manifest", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "template":
             result = template(args.decision.read_bytes())
         elif args.command == "fingerprint":
             result = fingerprint(args.card.read_bytes(), args.decision.read_bytes())
+        elif args.command == "summarize":
+            result = summarize(args.manifest)
         else:
             result = review_card(
-                args.card.read_bytes(), args.review.read_bytes(), args.snapshot.read_bytes(),
+                _read(args.card), _read(args.review), _read(args.snapshot),
+                session_calendar=_read(args.session_calendar) if args.session_calendar else None,
+                expected_calendar_sha256=args.expected_calendar_sha256,
                 expected_card_sha256=args.expected_card_sha256, expected_review_sha256=args.expected_review_sha256,
             )
         payload = (json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8")

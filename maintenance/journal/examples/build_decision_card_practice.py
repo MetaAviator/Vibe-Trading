@@ -20,13 +20,15 @@ MODULES = (
     "LICENSE",
     "NOTICE",
     "maintenance/journal/replay_thesis_evidence.py",
+    "maintenance/journal/replay_session_calendar.py",
     "maintenance/journal/replay_decision_card.py",
     "maintenance/journal/examples/decision_card_practice.py",
 )
 README = """# 在新案例试用下一次决定卡
 
 这是 USD 合成日线练习。从打开本说明开始计时。使用 Python 3.12，进入本解压目录。
-练习开始时仍只有截至 {cutoff} 的判断。参考收盘价是 {reference} USD，观察两日。
+截至 {cutoff} 的参考收盘价是 {reference} USD，观察两日。
+事前包附上预设的合成交易日历和摘要。日历仅列预期日期，不含观察行情。
 
 ## 写下计划
 
@@ -51,6 +53,7 @@ README = """# 在新案例试用下一次决定卡
 Windows PowerShell 可将 python3.12 换成 py -3.12。
 屏幕先出现第一日收盘价和持股数。键入 exit 申请退出，或输入 hold 继续，按回车后得到复核结果。
 
+先确认 session_calendar.status 为 verified。日历未通过时不评价执行。
 读 process.trigger_observed、process.adherence 和 simulated_pnl，说明条件是否触发、
 做法是否遵守规则、金额属于已实现或估值。用 execution_ids 指向原始模拟成交。
 记下完成时间、有无协助，以及你在输入选择前是否已见过完整行情。
@@ -61,6 +64,7 @@ Windows PowerShell 可将 python3.12 换成 py -3.12。
 @dataclass(frozen=True)
 class _Case:
     folder: str
+    calendar: tuple[str, str, str]
     snapshot: dict
     invalidation_cents: int
     shares: int
@@ -68,7 +72,7 @@ class _Case:
 
 _CASES = {
     "first": _Case(
-        "decision-card-practice",
+        "decision-card-practice", ("2025-04-07", "2025-04-08", "2025-04-09"),
         {
             "symbol": "PRACTICE-APR", "source": "Synthetic April exercise", "snapshotId": "decision-card-practice-v1",
             "currency": "USD", "adjustment": "raw", "decisionDate": "2025-04-07", "stop": 56.70,
@@ -81,7 +85,7 @@ _CASES = {
         invalidation_cents=5850, shares=40,
     ),
     "transfer": _Case(
-        "decision-card-practice-transfer",
+        "decision-card-practice-transfer", ("2025-04-21", "2025-04-22", "2025-04-23"),
         {
             "symbol": "PRACTICE-APR-B", "source": "Synthetic April transfer exercise",
             "snapshotId": "decision-card-practice-transfer-v1",
@@ -97,7 +101,7 @@ _CASES = {
 }
 
 
-def _json(value: dict) -> bytes:
+def _json(value: dict | tuple[str, ...]) -> bytes:
     return (json.dumps(value, indent=2) + "\n").encode("utf-8")
 
 
@@ -165,8 +169,14 @@ def _exercise(case: _Case) -> tuple[bytes, bytes]:
     card["source"].update(reference="Synthetic practice", takeaway="Check the exit after first close invalidation.")
     card_bytes = _json(card)
     digest = sha256(card_bytes).hexdigest()
+    calendar = _json(case.calendar)
     for name in ("exit.json", "hold.json"):
-        review_card(card_bytes, members[name], snapshot, expected_card_sha256=digest)
+        result = review_card(
+            card_bytes, members[name], snapshot, expected_card_sha256=digest,
+            session_calendar=calendar, expected_calendar_sha256=sha256(calendar).hexdigest(),
+        )
+        if result["session_calendar"]["status"] != "verified":
+            raise ValueError("exercise does not match its planned session dates")
     return decision, _zip(members)
 
 
@@ -182,7 +192,10 @@ def build_practice(part: str, output: Path, *, case_name: str = "first") -> None
         cutoff=case.snapshot["decisionDate"], reference=f"{case.snapshot['bars'][0]['close']:.2f}",
         invalidation=f"{Decimal(case.invalidation_cents) / 100:.2f}", reveal=f"{case.folder}-reveal.zip",
     )
+    calendar = _json(case.calendar)
     start = {
+        "session-calendar.json": calendar,
+        "session-calendar.sha256": (sha256(calendar).hexdigest() + "\n").encode("ascii"),
         "README.md": readme.encode("utf-8"),
         "decision.json": decision,
         "card.json": _json(template(decision)),

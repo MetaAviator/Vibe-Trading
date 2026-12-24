@@ -1,3 +1,4 @@
+from copy import deepcopy
 import json
 from hashlib import sha256
 from pathlib import Path
@@ -9,6 +10,7 @@ import pytest
 
 from maintenance.journal.replay_decision_card import fingerprint, review_card, template
 from maintenance.journal.replay_thesis_evidence import decision_summary, verify_review
+from maintenance.journal.replay_session_calendar import verify_review_calendar
 
 
 def _encode(value):
@@ -139,6 +141,71 @@ def test_bound_source_rejects_a_self_consistent_result_that_skips_an_observed_da
         verify_review(_encode(review), expected_decision_sha256=digest, snapshot=raw)
 
 
+def test_checks_expected_sessions_when_a_held_out_calendar_is_provided(receipt):
+    review, digest = receipt
+    review["observations"][1]["date"] = review["result"]["date"] = "2025-03-17"
+    calendar = _encode(["2025-03-12", "2025-03-13", "2025-03-17", "2025-03-18"])
+    expected = sha256(calendar).hexdigest()
+    legacy = verify_review(_encode(review), expected_decision_sha256=digest)
+    checked = verify_review_calendar(
+        _encode(review), expected_decision_sha256=digest, session_calendar=calendar,
+        expected_calendar_sha256=expected,
+    )
+    assert checked == {**legacy, "session_calendar_sha256": expected}
+
+
+def test_expected_calendar_catches_a_day_missing_from_both_snapshot_and_review(bound_receipt):
+    review, _, raw = bound_receipt
+    snapshot = json.loads(raw.decode().lstrip("\ufeff"))
+    snapshot["bars"] = [row for row in snapshot["bars"] if row["time"] != "2025-03-13"]
+    raw = _encode(snapshot)
+    decision = json.loads(review["decision_json"])
+    decision["source"]["snapshot_sha256"] = sha256(raw).hexdigest()
+    locked = _encode(decision)
+    review["decision_json"] = locked.decode()
+    review["observations"] = [
+        {"date": "2025-03-14", "close_cents": 4730},
+        {"date": "2025-03-17", "close_cents": 5100},
+    ]
+    review["result"] = {"date": "2025-03-17", "direction_matched": True, "invalidated_on": None}
+    options = {"snapshot": raw, "expected_decision_sha256": sha256(locked).hexdigest()}
+    assert verify_review(_encode(review), **options)["snapshot_checked"] is True
+
+    calendar = _encode(["2025-03-12", "2025-03-13", "2025-03-14", "2025-03-17"])
+    with pytest.raises(ValueError, match="expected trading session 2025-03-13, found observation 2025-03-14"):
+        verify_review_calendar(
+            _encode(review), **options, session_calendar=calendar,
+            expected_calendar_sha256=sha256(calendar).hexdigest(),
+        )
+
+
+@pytest.mark.parametrize(("dates", "message"), [
+    (["2025-03-13", "2025-03-14", "2025-03-17"], "cutoff is absent"),
+    (["2025-03-12", "2025-03-13"], "does not cover"),
+    (["2025-03-12", "2025-03-13", "2025-03-13", "2025-03-14"], "strictly increase"),
+    (["2025-03-13", "2025-03-12", "2025-03-14"], "strictly increase"),
+    (["2025-02-29", "2025-03-12", "2025-03-13"], "ISO calendar date"),
+])
+def test_rejects_incomplete_or_malformed_session_calendars(receipt, dates, message):
+    review, digest = receipt
+    calendar = _encode(dates)
+    with pytest.raises(ValueError, match=message):
+        verify_review_calendar(
+            _encode(review), expected_decision_sha256=digest, session_calendar=calendar,
+            expected_calendar_sha256=sha256(calendar).hexdigest(),
+        )
+
+
+def test_calendar_requires_a_matching_independently_recorded_digest(receipt):
+    review, digest = receipt
+    calendar = _encode(["2025-03-12", "2025-03-13", "2025-03-14"])
+    with pytest.raises(ValueError, match="session calendar SHA256"):
+        verify_review_calendar(
+            _encode(review), expected_decision_sha256=digest, session_calendar=calendar + b"\n",
+            expected_calendar_sha256=sha256(calendar).hexdigest(),
+        )
+
+
 def test_bound_source_rejects_a_different_reference_close(bound_receipt):
     review, _, raw = bound_receipt
     decision = json.loads(review["decision_json"])
@@ -242,6 +309,10 @@ def test_simulation_uses_original_snapshot_open_and_low(simulated_receipt):
         verify_review(_encode(review), expected_decision_sha256=digest, snapshot=raw)
 
 
+_SESSIONS = _encode(["2025-03-12", "2025-03-13", "2025-03-14"])
+_CALENDAR_PIN = sha256(_SESSIONS).hexdigest()
+
+
 def _filled_card(decision_bytes, seen_on="2025-03-11"):
     card = template(decision_bytes)
     card["source"].update(reference="合成读书笔记 1", seen_on=seen_on, takeaway="先定失效条件")
@@ -285,7 +356,12 @@ def test_card_scores_exit_request_separately_from_pnl(
     decision_bytes, snapshot = _bind_simulation(review)
     card = _filled_card(decision_bytes)
     pinned = fingerprint(card, decision_bytes)
-    result = review_card(card, _encode(review), snapshot, expected_card_sha256=pinned["card_sha256"])
+    result = review_card(
+        card, _encode(review), snapshot, expected_card_sha256=pinned["card_sha256"],
+        session_calendar=_SESSIONS, expected_calendar_sha256=_CALENDAR_PIN,
+    )
+    assert result["session_calendar"]["status"] == "verified"
+    assert result["session_calendar"]["sha256"] == _CALENDAR_PIN
     assert result["decision_sha256"] == pinned["decision_sha256"]
     assert result["rule"] == pinned["rule"]
     assert result["process"]["trigger_observed"] is triggered
@@ -351,7 +427,13 @@ def test_card_cli_round_trip_preserves_utf8_notes_and_verified_fills(simulated_r
         "--expected-card-sha256", pin["card_sha256"],
         "--expected-review-sha256", sha256(review_file.read_bytes()).hexdigest(),
     ]
+    unchecked = json.loads(subprocess.check_output(arguments))
+    assert unchecked["process"]["adherence"] == "unverified"
+    calendar = tmp_path / "sessions.json"
+    calendar.write_bytes(_SESSIONS)
+    arguments.extend(["--session-calendar", calendar, "--expected-calendar-sha256", _CALENDAR_PIN])
     result = json.loads(subprocess.check_output(arguments))
+    assert result["simulated_pnl"] == unchecked["simulated_pnl"]
     assert result["source_note"]["reference"] == "案例笔记"
     assert result["replay_evidence"]["review_hash_checked"] is True
     assert result["process"]["adherence"] == "followed"
@@ -429,3 +511,100 @@ def test_run_summary_explains_manual_exit_versus_open_position(simulated_receipt
     assert held["result"]["simulation"]["pnl_cents"] == "7200"
     assert held["result"]["simulation"]["shares_at_horizon"] == 45
     assert exited["result"]["simulation"]["fills"][-1]["execution_id"] == "SELL@2025-03-14"
+
+
+@pytest.mark.parametrize(("calendar", "pin", "reason"), [
+    (_SESSIONS, "0" * 64, "SHA256"),
+    (_SESSIONS, None, "both"),
+    (None, _CALENDAR_PIN, "both"),
+    (b"invalid", "match", "JSON"),
+    (_encode(["2025-03-12", "2025-03-13"]), "match", "horizon"),
+    (_encode(["2025-03-12", "2025-03-13", "2025-03-17"]), "match", "2025-03-17"),
+])
+def test_card_withholds_score_for_calendar_errors(simulated_receipt, calendar, pin, reason):
+    review, _ = simulated_receipt
+    decision, snapshot = _bind_simulation(review)
+    card = _filled_card(decision)
+    options = dict(
+        expected_card_sha256=sha256(card).hexdigest(), session_calendar=calendar,
+        expected_calendar_sha256=sha256(calendar).hexdigest() if pin == "match" else pin,
+    )
+    result = review_card(card, _encode(review), snapshot, **options)
+    assert result["process"]["adherence"] == "insufficient_evidence"
+    assert result["process"]["trigger_observed"] is None
+    assert result["process"]["planned_exit_request_on"] is None
+    assert reason in result["session_calendar"]["reason"]
+    assert result["simulated_pnl"]["pnl_cents"] == "3825"
+    with pytest.raises(ValueError, match="snapshot SHA256"):
+        review_card(card, _encode(review), snapshot + b" ", **options)
+
+
+@pytest.mark.parametrize("threshold", [4490, 4500])
+def test_missing_first_session_cannot_score_even_with_matching_snapshot(simulated_receipt, threshold):
+    review, _ = simulated_receipt
+    decision = json.loads(review["decision_json"])
+    decision["invalidation_cents"] = threshold
+    review["decision_json"] = _encode(decision).decode()
+    review["result"].update(date="2025-03-17", invalidated_on="2025-03-14" if threshold == 4500 else None)
+    review["simulation"].update(exit_requested_on=None, shares_at_horizon=45, pnl_cents="7200")
+    review["simulation"]["fills"].pop()
+    review["simulation"]["fills"][0].update(date="2025-03-14", execution_id="BUY@2025-03-14")
+    review["observations"][0]["date"] = "2025-03-14"
+    review["observations"][1]["date"] = "2025-03-17"
+    locked, snapshot = _bind_simulation(review)
+    card = _filled_card(locked)
+    result = review_card(
+        card, _encode(review), snapshot, expected_card_sha256=sha256(card).hexdigest(),
+        session_calendar=_SESSIONS, expected_calendar_sha256=_CALENDAR_PIN,
+    )
+    assert "expected trading session 2025-03-13" in result["session_calendar"]["reason"]
+    assert result["process"]["adherence"] == "insufficient_evidence"
+    assert result["simulated_pnl"]["execution_ids"] == ["BUY@2025-03-14"]
+
+
+def test_summary_recomputes_inputs_and_counts_only_verified_triggered_opportunities(simulated_receipt, tmp_path):
+    rows = []
+    (tmp_path / "sessions.json").write_bytes(_SESSIONS)
+    for case in ("unverified", "insufficient", "followed", "deviated", "no_trigger", "no_position"):
+        review = deepcopy(simulated_receipt[0])
+        if case == "deviated":
+            review["simulation"].update(exit_requested_on=None, shares_at_horizon=45, pnl_cents="7200")
+            review["simulation"]["fills"].pop()
+        if case == "no_trigger":
+            review["observations"][0]["close_cents"] = 4510
+            review["result"]["invalidated_on"] = None
+        if case == "no_position":
+            review["observations"][0].update(open=43.0, low=42.0)
+            review["simulation"].update(exit_requested_on=None, entry_rejected=True, fills=[], pnl_cents="0")
+        decision = json.loads(review["decision_json"])
+        decision["reason"] = case
+        review["decision_json"] = _encode(decision).decode()
+        locked, snapshot = _bind_simulation(review)
+        card = _filled_card(locked)
+        row = {"expected_card_sha256": sha256(card).hexdigest()}
+        for field, data in (("card", card), ("review", _encode(review)), ("snapshot", snapshot)):
+            row[field] = case + "-" + field + ".json"
+            (tmp_path / row[field]).write_bytes(data)
+        if case != "unverified":
+            row.update(session_calendar="sessions.json",
+                       expected_calendar_sha256="0" * 64 if case == "insufficient" else _CALENDAR_PIN)
+        rows.append(row)
+
+    manifest = tmp_path / "cases.json"
+    args = [sys.executable, "-BS", "-m", "maintenance.journal.replay_decision_card", "summarize", manifest]
+    manifest.write_bytes(_encode({"reviews": rows[:2]}))
+    excluded = json.loads(subprocess.check_output(args))
+    assert excluded["opportunities"] == 0 and excluded["adherence_rate"] is None
+    manifest.write_bytes(_encode({"reviews": rows}))
+    summary = json.loads(subprocess.check_output(args))
+    assert summary["opportunities"] == 2 and summary["adherence_rate"] == 0.5
+    assert summary["counts"] == dict(
+        followed=1, deviated=1, not_triggered=1, not_applicable=1, unverified=1, insufficient_evidence=1,
+    )
+    manifest.write_bytes(_encode({"reviews": [rows[2], rows[2]]}))
+    duplicate = subprocess.run(args, capture_output=True)
+    assert duplicate.returncode == 2 and b"duplicate decision" in duplicate.stderr and not duplicate.stdout
+    rows[0]["expected_card_sha256"] = "0" * 64
+    manifest.write_bytes(_encode({"reviews": rows}))
+    changed = subprocess.run(args, capture_output=True)
+    assert changed.returncode == 2 and b"card SHA256" in changed.stderr and not changed.stdout
