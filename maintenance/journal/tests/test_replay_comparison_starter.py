@@ -45,13 +45,18 @@ def test_starter_builds_exact_advertised_bytes_and_recomputes_offline(tmp_path):
         assert value in report
     assert "default-src 'none'" in report
     assert "<script" not in report
-    for name in ("snapshot.json", "decision.json", "manual.json", "hold.json"):
+    for name in ("session-calendar.json", "snapshot.json", "decision.json", "manual.json", "hold.json"):
         assert name in report
         assert sha256((receiver / FIXTURES / name).read_bytes()).hexdigest() in report
 
     for name, pnl, shares in (("manual", "3825", 0), ("hold", "7200", 45)):
         raw_summary = subprocess.check_output([*COMMAND, "--summary", name], cwd=receiver)
         summary = json.loads(raw_summary.decode("utf-8"))
+        calendar = (receiver / FIXTURES / "session-calendar.json").read_bytes()
+        assert summary["schema_version"] == 2
+        assert summary["source"]["session_calendar_verified"] is True
+        assert summary["session_calendar"] == {"sha256": sha256(calendar).hexdigest(), "json": calendar.decode()}
+        assert summary["session_calendar"]["sha256"] == result["session_calendar_sha256"]
         assert summary["source"]["snapshot_sha256"] == result["snapshot_sha256"]
         assert summary["source"]["snapshot_checked"] is True
         assert summary["evidence"]["decision_sha256"] == result["decision_sha256"]
@@ -68,6 +73,7 @@ def test_starter_builds_exact_advertised_bytes_and_recomputes_offline(tmp_path):
         ("manual.json", b"review SHA256"),
         ("hold.json", b"review SHA256"),
         ("snapshot.json", b"snapshot SHA256"),
+        ("session-calendar.json", b"session calendar SHA256"),
     ],
 )
 def test_changed_extracted_evidence_produces_no_comparison(tmp_path, member, diagnostic):

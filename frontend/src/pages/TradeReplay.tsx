@@ -495,7 +495,7 @@ function ReplayRunSummaryPanel({ decisionFile, reviewFile, selected, canCompare,
         {result && <button type="button" className={control} onClick={clearSummary}>
           {labels.clear}
         </button>}
-        {summary && <button type="button" className={control} disabled={!canCompare || selected} onClick={() => onCompare(summary)}>
+        {summary && <button type="button" className={control} disabled={!canCompare || selected || !summary.calendarSha256 || !summary.snapshotSha256} onClick={() => onCompare(summary)}>
           {selected ? copy.runComparison.added : copy.runComparison.add}
         </button>}
       </div>
@@ -516,6 +516,8 @@ function ReplayRunSummaryPanel({ decisionFile, reviewFile, selected, canCompare,
               [labels.decision, summary.decisionSha256],
               [labels.review, summary.reviewSha256],
               [labels.verifier, summary.verifierSha256],
+              [labels.calendar, summary.calendarSha256 ?? labels.unverified],
+              ...(summary.calendarVerifierSha256 ? [[labels.calendarVerifier, summary.calendarVerifierSha256]] : []),
             ].map(([label, value]) => (
               <div className="min-w-0" key={label}>
                 <dt className="text-muted-foreground">{label}</dt><dd className="break-words font-mono">{value}</dd>
@@ -523,6 +525,10 @@ function ReplayRunSummaryPanel({ decisionFile, reviewFile, selected, canCompare,
             ))}
           </dl>
           <p className="mt-2 text-xs text-muted-foreground">{summary.reviewHashChecked ? labels.reviewPinned : labels.reviewUnpinned}</p>
+          {(!summary.calendarSha256 || !summary.snapshotSha256) && (
+            <p className="mt-2 text-xs">{!summary.calendarSha256
+              ? copy.runComparison.error.calendarRequired : copy.runComparison.error.unbound}</p>
+          )}
           {summary.fills.length > 0 && (
             <ul className="mt-2 space-y-1 text-xs">
               {summary.fills.map((fill) => <li className="break-words font-mono" key={fill.id}>

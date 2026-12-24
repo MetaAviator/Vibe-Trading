@@ -15,6 +15,7 @@ FILES = (
     "LICENSE",
     "NOTICE",
     "maintenance/journal/replay_thesis_evidence.py",
+    "maintenance/journal/replay_session_calendar.py",
     "maintenance/journal/examples/replay_run_demo.py",
     "maintenance/journal/examples/replay_run_report.py",
 )
@@ -36,8 +37,8 @@ Both runs buy 45 shares at 45.70 USD. Exiting realizes 38.25 USD; holding ends w
 期末估值与已实现盈亏相差 33.75 USD。费用与滑点均为零，所有数据均为合成。
 Expect a 33.75 USD difference with zero simulated fees and slippage. All data is synthetic.
 
-原始行情、锁定判断和两份复核在 maintenance/journal/examples/replay_run_demo_inputs/。
-The same folder contains the original bars, locked decision and both reviews.
+合成交易日历、原始行情、锁定判断和两份复核在 maintenance/journal/examples/replay_run_demo_inputs/。
+The same folder contains the synthetic session calendar, original bars, locked decision and both reviews.
 
 ## 分享离线报告 / Share an offline report
 
@@ -52,8 +53,8 @@ Windows PowerShell
 
     cmd /c "py -3.12 -BS -m maintenance.journal.examples.replay_run_demo --report > replay-comparison.html"
 
-报告记录改变的条件、成交 ID、两个盈亏口径和四个证据文件的 SHA256。分享时可附上同一试用包供接收者复算。
-The report gives the changed condition, execution IDs, both P/L definitions and four evidence hashes. Share the same starter ZIP so the recipient can recompute it.
+报告记录改变的条件、成交 ID、两个盈亏口径和五个证据文件的 SHA256。分享时可附上同一试用包供接收者复算。
+The report gives the changed condition, execution IDs, both P/L definitions and five evidence hashes. Share the same starter ZIP so the recipient can recompute it.
 
 ## 在 Web 核对 / Check the runs in the Web app
 
@@ -70,8 +71,8 @@ Windows PowerShell
     cmd /c "py -3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary manual > manual-summary.json"
     cmd /c "py -3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary hold > hold-summary.json"
 
-在支持运行摘要与退出对照的 Rix Journal Lab Web 中，导入上述目录的 snapshot.json。
-In a Rix Journal Lab Web build with run summaries and exit comparison, import snapshot.json from that folder.
+在支持日历核验与退出对照的 Rix Journal Lab Web 中，导入上述目录的 snapshot.json。
+In a Rix Journal Lab Web build with calendar checks and exit comparison, import snapshot.json from that folder.
 
 两轮均填写判断理由 Synthetic replay comparison、方向上涨、观察交易日数 2 和失效价 45.00 USD。
 For both runs, set the reason to Synthetic replay comparison, direction to up, observation sessions to 2 and invalidation to 45.00 USD.
@@ -95,7 +96,7 @@ def build_starter(output: Path) -> None:
         members.extend((name, (ROOT / name).read_bytes().replace(b"\r\n", b"\n")) for name in FILES)
         members.extend(
             ((INPUTS / name).relative_to(ROOT).as_posix(), (INPUTS / name).read_bytes())
-            for name in ("decision.json", "snapshot.json", "manual.json", "hold.json")
+            for name in ("decision.json", "snapshot.json", "session-calendar.json", "manual.json", "hold.json")
         )
         for name, content in members:
             info = ZipInfo(name)

@@ -4,6 +4,7 @@ const buy = { id: "BUY@2025-03-13", date: "2025-03-13", side: "BUY" as const, sh
 const sold = { id: "SELL@2025-03-14", date: "2025-03-14", side: "SELL" as const, shares: 45, priceCents: 4655 };
 const hold: ReplayRunSummary = {
   decisionSha256: "1".repeat(64), reviewSha256: "2".repeat(64), verifierSha256: "3".repeat(64), reviewHashChecked: true,
+  calendarSha256: "a".repeat(64), calendarVerifierSha256: "b".repeat(64),
   snapshotSha256: "4".repeat(64), observations: [
     { date: "2025-03-13", open: 45.70, low: 44.00, close_cents: 4500 },
     { date: "2025-03-14", open: 46.55, low: 46.00, close_cents: 4730 },
@@ -34,6 +35,10 @@ test("explains the exact price difference between a sale and an open position", 
 
 test.each([
   [hold, "sameRun"],
+  [{ ...manual, calendarSha256: null }, "calendarRequired"],
+  [{ ...manual, calendarSha256: "bad" }, "calendarRequired"],
+  [{ ...manual, calendarSha256: "8".repeat(64) }, "differentCalendar"],
+  [{ ...manual, calendarVerifierSha256: "8".repeat(64) }, "differentInputs"],
   [{ ...manual, snapshotSha256: null }, "unbound"],
   [{ ...manual, snapshotSha256: "6".repeat(64) }, "differentInputs"],
   [{ ...manual, decisionSha256: "6".repeat(64) }, "differentInputs"],

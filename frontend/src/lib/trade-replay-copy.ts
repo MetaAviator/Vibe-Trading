@@ -150,6 +150,9 @@ const en = {
     decision: "Decision SHA256",
     review: "Review SHA256",
     verifier: "Verifier SHA256 in summary",
+    calendar: "Session calendar SHA256",
+    calendarVerifier: "Calendar verifier SHA256",
+    unverified: "Not checked",
     reviewPinned: "The summary records a check against a separately recorded review SHA256.",
     reviewUnpinned: "The summary records no comparison against a separate review SHA256.",
     error: {
@@ -158,6 +161,7 @@ const en = {
       readError: "Could not read the run summary.",
       hashUnavailable: "SHA256 is unavailable. Open the app over HTTPS or localhost.",
       mismatch: "This summary does not match the saved files or results.",
+      calendarMismatch: "The calendar evidence is missing or does not match the digest or observed sessions.",
     },
   },
   runComparison: {
@@ -174,6 +178,8 @@ const en = {
       sameRun: "Choose two different reviews.",
       unbound: "Both runs need a snapshot bound by SHA256.",
       differentInputs: "The locked decision, snapshot, observations or verifier differ.",
+      calendarRequired: "For comparison, generate both summaries with replay_session_calendar --summarize and a pinned calendar.",
+      differentCalendar: "The calendar hashes differ. Check both runs with the same calendar.",
       sameExit: "Both runs recorded the same exit request.",
       inconsistentFills: "The saved fills and prices do not explain both results.",
     },
@@ -374,6 +380,9 @@ const zh: typeof en = {
     decision: "判断 SHA256",
     review: "复核 SHA256",
     verifier: "摘要记录的核验器 SHA256",
+    calendar: "交易日历 SHA256",
+    calendarVerifier: "日历核验器 SHA256",
+    unverified: "未核验",
     reviewPinned: "摘要记录了对独立预记复核 SHA256 的核对。",
     reviewUnpinned: "摘要未记录与独立预记复核 SHA256 的对照。",
     error: {
@@ -382,6 +391,7 @@ const zh: typeof en = {
       readError: "无法读取运行摘要。",
       hashUnavailable: "无法计算 SHA256，请用 HTTPS 或 localhost 打开应用。",
       mismatch: "运行摘要与已保存的文件或结果不同。",
+      calendarMismatch: "缺少日历证据，或日历与摘要、逐日行情不一致。",
     },
   },
   runComparison: {
@@ -398,6 +408,8 @@ const zh: typeof en = {
       sameRun: "请选择两份不同的复核。",
       unbound: "两次运行都需要有 SHA256 绑定的快照。",
       differentInputs: "锁定判断、快照、观察日线或核验器不一致。",
+      calendarRequired: "对照需要预记交易日历。请用 replay_session_calendar --summarize 重新生成两份摘要。",
+      differentCalendar: "交易日历摘要不同，请用同一份日历核验两次运行。",
       sameExit: "两次运行的退出请求相同。",
       inconsistentFills: "保存的成交和价格无法解释两次结果。",
     },

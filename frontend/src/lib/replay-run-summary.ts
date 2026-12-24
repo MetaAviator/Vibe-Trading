@@ -20,6 +20,8 @@ export type ReplayRunSummary = {
   verifierSha256: string;
   reviewHashChecked: boolean;
   snapshotSha256: string | null;
+  calendarSha256: string | null;
+  calendarVerifierSha256: string | null;
   observations: unknown[];
   firstObservation: string;
   lastObservation: string;
@@ -34,7 +36,7 @@ export type ReplayRunSummary = {
 
 export type ReplayRunSummaryResult =
   | { status: "ready"; summary: ReplayRunSummary }
-  | { status: "invalid" | "tooLarge" | "readError" | "hashUnavailable" | "mismatch" };
+  | { status: "invalid" | "tooLarge" | "readError" | "hashUnavailable" | "mismatch" | "calendarMismatch" };
 
 function sameJson(value: unknown, expected: unknown): boolean {
   if (value === expected) return true;
@@ -64,20 +66,57 @@ function changePercent(reference: number, close: number): string {
   return `${delta < 0n ? "-" : ""}${cents / 100n}.${(cents % 100n).toString().padStart(2, "0")}`;
 }
 
+function coversObservations(json: string, cutoff: unknown, sessions: unknown, observations: unknown[]): boolean {
+  let dates: unknown;
+  try {
+    dates = JSON.parse(json);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(dates) || sessions !== observations.length || !observations.length) return false;
+  let previous = "";
+  for (const day of dates) {
+    if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day <= previous) return false;
+    const date = new Date(day + "T00:00:00Z");
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== day) return false;
+    previous = day;
+  }
+  const start = dates.indexOf(cutoff);
+  return start >= 0 && observations.every((row, index) =>
+    isObject(row) && typeof row.date === "string" && dates[start + 1 + index] === row.date);
+}
+
+async function sha256(text: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export async function readReplayRunSummary(file: File, decisionFile: string, reviewFile: string): Promise<ReplayRunSummaryResult> {
   const input = await readResearchFile(file);
   if (input.status !== "ready") return input;
   const { kind, schema_version: version, evidence, instrument, source, window, parameters, execution, result } = input.data;
-  if (kind !== "trade_replay_run_summary" || version !== 1 || !isObject(evidence) || !isObject(window)
+  if (kind !== "trade_replay_run_summary" || (version !== 1 && version !== 2) || !isObject(evidence) || !isObject(window)
     || !isDigest(evidence.decision_sha256) || !isDigest(evidence.review_sha256) || !isDigest(evidence.verifier_sha256)
     || typeof evidence.review_hash_checked !== "boolean" || evidence.producer_revision !== null) return { status: "invalid" };
 
+  const calendar = input.data.session_calendar;
+  let calendarSha256: string | null = null;
+  let calendarVerifierSha256: string | null = null;
+  let calendarJson = "";
   try {
-    const hashes = await Promise.all([decisionFile, reviewFile].map(async (bytes) => {
-      const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(bytes));
-      return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-    }));
+    const hashes = await Promise.all([decisionFile, reviewFile].map(sha256));
     if (hashes[0] !== evidence.decision_sha256 || hashes[1] !== evidence.review_sha256) return { status: "mismatch" };
+    if (version === 2) {
+      if (!isObject(calendar) || typeof calendar.json !== "string" || !isDigest(calendar.sha256)
+        || !isDigest(evidence.calendar_verifier_sha256) || await sha256(calendar.json) !== calendar.sha256) {
+        return { status: "calendarMismatch" };
+      }
+      calendarSha256 = calendar.sha256;
+      calendarVerifierSha256 = evidence.calendar_verifier_sha256;
+      calendarJson = calendar.json;
+    } else if (calendar !== undefined || evidence.calendar_verifier_sha256 !== undefined) {
+      return { status: "invalid" };
+    }
   } catch {
     return { status: "hashUnavailable" };
   }
@@ -91,6 +130,9 @@ export async function readReplayRunSummary(file: File, decisionFile: string, rev
       || !isObject(review) || review.schema_version !== 2 || review.kind !== "replay_thesis_review"
       || review.decision_json !== decisionFile || !isObject(review.result) || !isObject(review.simulation)
       || !Array.isArray(review.observations)) return { status: "invalid" };
+    if (version === 2 && !coversObservations(calendarJson, decision.cutoff, decision.sessions, review.observations)) {
+      return { status: "calendarMismatch" };
+    }
     const first = review.observations[0];
     const last = review.observations[review.observations.length - 1];
     const simulation = review.simulation;
@@ -113,7 +155,7 @@ export async function readReplayRunSummary(file: File, decisionFile: string, rev
     if (evidence.decision_schema_version !== 3 || evidence.review_schema_version !== 2
       || !sameJson(instrument, { case_id: decision.case_id, currency: "USD", market: null })
       || !sameJson(source, {
-        ...decision.source, snapshot_checked: checkedSnapshot, available_at_decision: null, session_calendar_verified: false,
+        ...decision.source, snapshot_checked: checkedSnapshot, available_at_decision: null, session_calendar_verified: version === 2,
       })
       || window.granularity !== "daily" || window.cutoff !== decision.cutoff
       || window.first_observation !== first.date || window.last_observation !== last.date
@@ -132,7 +174,7 @@ export async function readReplayRunSummary(file: File, decisionFile: string, rev
       summary: {
         decisionSha256: evidence.decision_sha256, reviewSha256: evidence.review_sha256,
         verifierSha256: evidence.verifier_sha256, reviewHashChecked: evidence.review_hash_checked,
-        snapshotSha256, observations: review.observations,
+        snapshotSha256, calendarSha256, calendarVerifierSha256, observations: review.observations,
         firstObservation: first.date, lastObservation: last.date, horizonCloseCents: last.close_cents, stop: decision.trade_stop,
         exitRequestedOn, sharesAtHorizon, pnlCents, fills, execution: executionRules,
       },
@@ -157,12 +199,15 @@ function settle(run: ReplayRunSummary, entry: RunFill): RunSettlement | null {
 
 type ReplayRunComparison =
   | { status: "ready"; shares: number; differenceCents: string; left: RunSettlement; right: RunSettlement }
-  | { status: "sameRun" | "unbound" | "differentInputs" | "sameExit" | "inconsistentFills" };
+  | { status: "sameRun" | "unbound" | "calendarRequired" | "differentCalendar" | "differentInputs" | "sameExit" | "inconsistentFills" };
 
 export function compareReplayRunSummaries(left: ReplayRunSummary, right: ReplayRunSummary): ReplayRunComparison {
   if (left.reviewSha256 === right.reviewSha256) return { status: "sameRun" };
   if (left.snapshotSha256 === null || right.snapshotSha256 === null) return { status: "unbound" };
-  if (left.snapshotSha256 !== right.snapshotSha256 || left.decisionSha256 !== right.decisionSha256
+  if (!isDigest(left.calendarSha256) || !isDigest(right.calendarSha256)
+    || !isDigest(left.calendarVerifierSha256) || !isDigest(right.calendarVerifierSha256)) return { status: "calendarRequired" };
+  if (left.calendarSha256 !== right.calendarSha256) return { status: "differentCalendar" };
+  if (left.calendarVerifierSha256 !== right.calendarVerifierSha256 || left.snapshotSha256 !== right.snapshotSha256 || left.decisionSha256 !== right.decisionSha256
     || left.verifierSha256 !== right.verifierSha256 || !sameJson(left.observations, right.observations)
     || !sameJson(left.execution, executionRules) || !sameJson(right.execution, executionRules)) return { status: "differentInputs" };
   if (left.exitRequestedOn === right.exitRequestedOn) return { status: "sameExit" };

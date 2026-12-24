@@ -41,6 +41,7 @@ def render_report(comparison: dict, runs: dict) -> bytes:
     buy, sold, held = (comparison[key] for key in ("buy", "exit", "hold"))
     window = runs["manual"]["window"]
     hashes = (
+        ("session-calendar.json", comparison["session_calendar_sha256"]),
         ("snapshot.json", comparison["snapshot_sha256"]),
         ("decision.json", comparison["decision_sha256"]),
         ("manual.json", runs["manual"]["evidence"]["review_sha256"]),
@@ -78,7 +79,7 @@ def render_report(comparison: dict, runs: dict) -> bytes:
 回放后，分别记录是否按规则行动以及成交或期末估值的结果。</p></section>
 <footer><h2>独立复算</h2>
 <p>解压同一试用包，在解压目录运行 <code>python3.12 -BS -m maintenance.journal.examples.replay_run_demo</code>。
-原始证据位于 <code>maintenance/journal/examples/replay_run_demo_inputs/</code>，可核对下列 SHA256。</p>
+已按固定合成交易日历逐日核对观察窗口。原始证据位于 <code>maintenance/journal/examples/replay_run_demo_inputs/</code>，可核对下列 SHA256。</p>
 <dl class="hashes">{evidence}</dl></footer>
 </main></body></html>
 """

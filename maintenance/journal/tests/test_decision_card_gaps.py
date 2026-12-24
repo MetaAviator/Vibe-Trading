@@ -11,6 +11,7 @@ from unittest import TestCase
 from zipfile import ZipFile
 
 from maintenance.journal.examples.build_decision_card_practice import _CASES, _exercise
+from maintenance.journal.replay_session_calendar import verify_review_calendar
 from maintenance.journal.replay_decision_card import review_card, summarize, template
 
 
@@ -43,6 +44,17 @@ class DecisionCardGapTests(TestCase):
         pins = dict(expected_card_sha256=sha256(card_bytes).hexdigest(),
                     expected_review_sha256=sha256(review).hexdigest(), expected_calendar_sha256=PIN)
         result = review_card(card_bytes, review, snapshot, session_calendar=CALENDAR, **pins)
+        summary_args = dict(
+            expected_decision_sha256=sha256(decision).hexdigest(), expected_review_sha256=pins["expected_review_sha256"],
+            session_calendar=CALENDAR, expected_calendar_sha256=PIN, snapshot=snapshot, run_summary=True,
+        )
+        if dates == SESSIONS[:3]:
+            summary = verify_review_calendar(review, **summary_args)
+            self.assertEqual(summary["result"]["simulation"]["pnl_cents"], result["simulated_pnl"]["pnl_cents"])
+            self.assertEqual(summary["session_calendar"]["sha256"], result["session_calendar"]["sha256"])
+        else:
+            with self.assertRaisesRegex(ValueError, "expected trading session"):
+                verify_review_calendar(review, **summary_args)
         row = dict(session_calendar="calendar.json", **pins)
         for name, data in (("card", card_bytes), ("snapshot", snapshot), ("review", review)):
             row[name] = f"{dates[-2]}-{dates[-1]}-{action}-{name}.json"

@@ -85,6 +85,28 @@ test("binds the run summary to both saved files and rejects changed results with
     expect(await panel.findByRole("status")).toHaveTextContent("Matches the saved decision and review");
     expect(panel.getByText("38.25 USD")).toBeInTheDocument();
     expect(panel.getByText(/SELL@2025-03-14.*45.*46.55 USD/)).toBeInTheDocument();
+    expect(panel.getByRole("button", { name: "Add to comparison" })).toBeDisabled();
+    expect(panel.getByText(/generate both summaries/)).toBeInTheDocument();
+    const checked = (json: string, digest = sha(json)) => ({
+      ...expected, schema_version: 2, source: { ...expected.source, session_calendar_verified: true },
+      evidence: { ...expected.evidence, calendar_verifier_sha256: "a".repeat(64) },
+      session_calendar: { json, sha256: digest },
+    });
+    const dates = '["2025-03-12","2025-03-13","2025-03-14"]';
+    open(checked(dates));
+    expect(await panel.findByText(sha(dates))).toBeInTheDocument();
+    expect(panel.getByText(/snapshot bound by SHA256/)).toBeInTheDocument();
+    for (const invalid of [
+      checked(dates + " ", sha(dates)), checked("[]"), checked("{"),
+      checked('["2025-03-12","2025-03-14"]'), checked('["2025-03-12","2025-03-13","2025-03-15"]'),
+      checked('["2025-02-30","2025-03-12","2025-03-13","2025-03-14"]'),
+      checked('["2025-03-12","2025-03-13","2025-03-14","2025-03-14"]'),
+      { ...checked(dates), session_calendar: undefined },
+    ]) {
+      open(invalid);
+      expect(await panel.findByRole("alert")).toHaveTextContent("calendar evidence");
+      expect(panel.queryByText("38.25 USD")).not.toBeInTheDocument();
+    }
 
     for (const different of [
       { ...expected, evidence: { ...expected.evidence, review_sha256: sha(alternate) } },

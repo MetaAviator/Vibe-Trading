@@ -48,7 +48,19 @@ python3.12 -BS -m maintenance.journal.replay_session_calendar replay-thesis-revi
 
 ## 导出一次运行的摘要
 
-在独立接收环境运行同一版本的复核脚本，把验证结果汇成可移交的 JSON。以绑定原行情的复盘为例。
+退出对照使用第 2 版运行摘要。在项目根目录或新版对照包解压目录运行以下命令。预先从独立来源取得交易日历与 SHA256，保留 JSON 原始字节。两次运行共用同一份日历。
+
+```sh
+python3.12 -BS -m maintenance.journal.replay_session_calendar replay-thesis-review.json --summarize \
+  --expected-decision-sha256 '<揭晓前记录的判断 SHA256>' \
+  --expected-review-sha256 '<另行记录的复核文件 SHA256>' \
+  --session-calendar sessions.json --expected-calendar-sha256 '<独立记录的日历 SHA256>' \
+  --snapshot original-ohlcv.json > replay-run-summary.json
+```
+
+日历摘要错配、缺少截止日、观察日跳过预期交易日或覆盖不足时返回 2，标准输出为空。成功时摘要包含日历原文、SHA256 及日历核验脚本的 SHA256。Web 限制单份摘要为 1 MiB，重新计算内嵌日历摘要，逐日核对本机复核。内嵌值只能证明文件相互一致，需另行核实日历来源及预记值。
+
+没有日历时仍可单独运行复核脚本生成第 1 版摘要，查看成交和盈亏。该版本无法加入退出对照。
 
 ```sh
 python3.12 -BS replay_thesis_evidence.py summarize replay-thesis-review.json \
@@ -63,11 +75,11 @@ python3.12 -BS replay_thesis_evidence.py summarize replay-thesis-review.json \
 
 比较同题运行时，先核对行情摘要、观察窗、成本口径和其余参数，再追到成交 ID。以相同的 45 股、45.70 USD 买入为例，3 月 13 日申请退出会在 3 月 14 日按 46.55 USD 卖出，已实现 38.25 USD。保持持仓则在同一观察期末按 47.30 USD 估值，账面为 72.00 USD。差额来自期末开盘成交价与收盘估值价，两次模拟均无费用或滑点。
 
-在 HTTPS 或 localhost 打开 Web 回放，展开「判断历史」中已保存复核的记录，再打开「回放运行摘要」并选取 `summarize` 生成的 JSON。浏览器对两份已保存文件重新计算 SHA256，检查观察期、参数、费用和结果，匹配后显示逐笔成交。即使两份复核引用同一个锁定判断，也需要各自对应的摘要。原始日线和独立复算继续用上面的离线命令核对。
+在 HTTPS 或 localhost 打开 Web 回放，展开「判断历史」中已保存复核的记录，再打开「回放运行摘要」并选取对应版本的摘要 JSON。浏览器对两份已保存文件重新计算 SHA256，检查观察期、参数、费用和结果，匹配后显示逐笔成交。即使两份复核引用同一个锁定判断，也需要各自对应的摘要。原始日线和独立复算继续用上面的离线命令核对。
 
 摘要只在当前页面查看，清除或刷新后可重新打开。录入摘要不会更新已保存的判断或复核。
 
-需要比较退出方式时，在两条已保存历史的摘要中分别选择「加入对照」。对照要求同一锁定判断、绑定的快照 SHA256、观察日线和记录的核验器摘要。两份复核的退出请求应不同，买入成交与费用口径一致。页面按卖出价或期末收盘价复核两笔盈亏，再显示 B 减去 A 的差额与计算式。变更文件、删除判断或移除运行会清除对应的对照项。
+需要比较退出方式时，在两条已保存历史的摘要中分别选择「加入对照」。对照要求同一锁定判断、绑定的快照 SHA256、经核对的日历 SHA256、观察日线和两份核验脚本各自的摘要。两份复核的退出请求应不同，买入成交与费用口径一致。页面按卖出价或期末收盘价复核两笔盈亏，再显示 B 减去 A 的差额与计算式。变更文件、删除判断或移除运行会清除对应的对照项。
 
 ## 重开本机判断历史
 
@@ -98,7 +110,7 @@ python -m maintenance.journal.research_bundle verify private-journal/research.zi
 
 ## 下载合成退出对照
 
-[下载约 44 KB 的 ZIP](replay-comparison-starter.zip)，在 GitHub 文件页选择下载原件。ZIP 的 SHA256 为 `65f0c2cc1d5b70b237ba5286387d01fc3837d7ee57b2c7095e0e65fb4520f9e4`。macOS / Linux 可用 `shasum -a 256 replay-comparison-starter.zip`，PowerShell 可用 `Get-FileHash replay-comparison-starter.zip -Algorithm SHA256`。
+[下载约 50 KB 的 ZIP](replay-comparison-starter.zip)，在 GitHub 文件页选择下载原件。ZIP 的 SHA256 为 `5bfc631f5899814c4b58fdab04a193195a37d9f79404bf5d0b92a2db459725b9`。macOS / Linux 可用 `shasum -a 256 replay-comparison-starter.zip`，PowerShell 可用 `Get-FileHash replay-comparison-starter.zip -Algorithm SHA256`。
 
 核对摘要后解压，并进入含 README 的目录。只用 Python 3.12 运行。
 
@@ -115,7 +127,7 @@ python3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary manual 
 python3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary hold > hold-summary.json
 ```
 
-两条命令会核对合成原始行情、锁定判断和两份复核，再将选中的摘要以 UTF-8 JSON 输出。Web 操作步骤及 Windows 命令见 ZIP 内的 README。需要支持运行摘要和退出对照的 Web 构建。
+两条命令会核对合成交易日历、原始行情、锁定判断和两份复核，再将选中的摘要以 UTF-8 JSON 输出。Web 操作步骤及 Windows 命令见 ZIP 内的 README。需要支持运行摘要和退出对照的 Web 构建。
 
 ## 生成可分享的离线报告
 
@@ -123,4 +135,4 @@ python3.12 -BS -m maintenance.journal.examples.replay_run_demo --summary hold > 
 python3.12 -BS -m maintenance.journal.examples.replay_run_demo --report > replay-comparison.html
 ```
 
-在浏览器打开中文 HTML。报告列出锁定日期、同一买入、唯一变化、模拟成本、已实现与期末估值盈亏、成交 ID 和四个证据文件的 SHA256。可以与同一版试用 ZIP 一起交给读者独立复算。Windows 命令见 ZIP 的 README。
+在浏览器打开中文 HTML。报告列出锁定日期、同一买入、唯一变化、模拟成本、已实现与期末估值盈亏、成交 ID 和五个证据文件的 SHA256。可以与同一版试用 ZIP 一起交给读者独立复算。Windows 命令见 ZIP 的 README。

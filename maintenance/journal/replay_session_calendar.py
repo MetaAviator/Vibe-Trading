@@ -54,17 +54,25 @@ def _verify_session_calendar(
 def verify_review_calendar(
     data: bytes, *, expected_decision_sha256: str, session_calendar: bytes,
     expected_calendar_sha256: str, expected_review_sha256: str | None = None,
-    snapshot: bytes | None = None,
+    snapshot: bytes | None = None, run_summary: bool = False,
 ) -> dict:
     """Recompute the review, then require its observed dates to match the calendar."""
     verified = verify_review(
         data, expected_decision_sha256=expected_decision_sha256,
-        expected_review_sha256=expected_review_sha256, snapshot=snapshot,
+        expected_review_sha256=expected_review_sha256, snapshot=snapshot, run_summary=run_summary,
     )
     review = _read_object(data, "review")
     digest = _verify_session_calendar(
-        session_calendar, expected_calendar_sha256, verified["cutoff"], review["observations"]
+        session_calendar, expected_calendar_sha256,
+        verified["window"]["cutoff"] if run_summary else verified["cutoff"], review["observations"],
     )
+    if run_summary:
+        # Preserve the exact pinned bytes for an independent date and digest check in the browser.
+        verified["schema_version"] = 2
+        verified["source"]["session_calendar_verified"] = True
+        verified["session_calendar"] = {"sha256": digest, "json": session_calendar.decode("utf-8")}
+        verified["evidence"]["calendar_verifier_sha256"] = sha256(Path(__file__).read_bytes()).hexdigest()
+        return verified
     return {**verified, "session_calendar_sha256": digest}
 
 
@@ -81,6 +89,7 @@ def main() -> int:
     parser.add_argument("--snapshot", type=Path, help="Original OHLCV JSON file")
     parser.add_argument("--session-calendar", type=Path, required=True, help="JSON array of session dates")
     parser.add_argument("--expected-calendar-sha256", required=True, help="Previously recorded calendar SHA256")
+    parser.add_argument("--summarize", action="store_true", help="Emit a calendar-checked replay run summary")
     args = parser.parse_args()
     try:
         snapshot = _read(args.snapshot) if args.snapshot is not None else None
@@ -90,12 +99,12 @@ def main() -> int:
             _read(args.review), expected_decision_sha256=args.expected_decision_sha256,
             expected_review_sha256=args.expected_review_sha256, snapshot=snapshot,
             session_calendar=_read(args.session_calendar),
-            expected_calendar_sha256=args.expected_calendar_sha256,
+            expected_calendar_sha256=args.expected_calendar_sha256, run_summary=args.summarize,
         )
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    print(json.dumps(result, indent=2))
+    sys.stdout.buffer.write((json.dumps(result, indent=2) + "\n").encode("utf-8"))
     return 0
 
 

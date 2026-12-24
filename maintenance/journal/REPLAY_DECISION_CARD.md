@@ -65,9 +65,9 @@ python3.12 -BS -m maintenance.journal.replay_decision_card summarize cases.json
 
 ## 使用现成的合成证据练习
 
-从 [固定退出对照样例](https://raw.githubusercontent.com/MetaAviator/Vibe-Trading/8c2baca58c29482296425c84e640ca18fdf00328/maintenance/journal/replay-comparison-starter.zip) 解压取得 `maintenance/journal/examples/replay_run_demo_inputs/`。在支持决定卡的源码检出中，让上面的命令指向该目录下的 `decision.json`、`snapshot.json` 和需要核对的复核文件。可填写一条合成笔记，日期未知就保留 `null`。
+从 [固定退出对照样例](replay-comparison-starter.zip) 解压取得 `maintenance/journal/examples/replay_run_demo_inputs/`。在支持决定卡的源码检出中，让上面的命令指向该目录下的 `decision.json`、`snapshot.json` 和需要核对的复核文件。可填写一条合成笔记，日期未知就保留 `null`。
 
-该合成练习的预定日期为 `["2025-03-12", "2025-03-13", "2025-03-14"]`。将此数组保存为 UTF-8 的 `sessions.json`，另记该文件的 SHA256。用同一张卡分别复核两份原始记录。第一日收盘等于 45.00 USD，且仍有持仓。对 `manual.json`，预期为 `followed` 与已实现 38.25 USD。对 `hold.json`，预期为 `deviated` 与期末估值 72.00 USD。选下一组未揭晓的案例做实际练习，然后核对自己的执行情况。
+该合成练习的预定日期为 `["2025-03-12", "2025-03-13", "2025-03-14"]`。使用包内 `session-calendar.json` 并核对预记 SHA256 `0ddfa23802dd867fd64617d892f193a3fc2a24664604ed29344db820fb2f473d`。用同一张卡分别复核两份原始记录。第一日收盘等于 45.00 USD，且仍有持仓。对 `manual.json`，预期为 `followed` 与已实现 38.25 USD。对 `hold.json`，预期为 `deviated` 与期末估值 72.00 USD。选下一组未揭晓的案例做实际练习，然后核对自己的执行情况。
 
 ## 未揭晓案例的独立试用
 
@@ -79,7 +79,7 @@ python3.12 -BS -m maintenance.journal.replay_decision_card summarize cases.json
 
 ### 下载校验
 
-- 事前包为 46,893 字节，SHA256 为 `742a0f00455ce439b1ec72b9af99f1ccd97484e6568273bbeaaa75eadf3cfc57`。
+- 事前包为 47,637 字节，SHA256 为 `3d6accf8a38e519009d79e9ec4cd99aa609f3826e3d9c3c02779a1057c2c1608`。
 - 揭晓包为 4,269 字节，SHA256 为 `dcf2891e028d3ca439dcfcea149a64c06ab759c75cd9e6e491562c587808affc`。
 
 ### 第二组迁移练习
@@ -88,5 +88,5 @@ python3.12 -BS -m maintenance.journal.replay_decision_card summarize cases.json
 
 主持试用可把[参与者记录表](REPLAY_DECISION_CARD_TRIAL.md)发给对方，主持者留存揭晓包。每组分别记录完成时间、是否获得协助，以及触发、遵守和盈亏口径的解释。选择前先记录当时看到的证据、是否触发及准备采取的动作，输入后再填复核结果。
 
-- 第二组事前包为 47,147 字节，SHA256 为 `d64dee842a84d2b671e2db4d5c9ba367e53535ec8746479196b0fc96516c74d6`。
+- 第二组事前包为 47,891 字节，SHA256 为 `0b5d7e7854a24ead0fe7c8954bb76a8fee9514674e2521a4ae63f25ef01e31ff`。
 - 第二组揭晓包为 4,331 字节，SHA256 为 `859e3bd2a5c6c7495a5ca51cb19d0ac97997abb6dd4a6007ed7f673c7da5b75e`。
