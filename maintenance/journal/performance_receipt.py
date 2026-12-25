@@ -22,6 +22,12 @@ code{overflow-wrap:anywhere;white-space:pre-wrap}
 """
 
 
+def _source_lines(fill: dict) -> str:
+    if "end_line" in fill:
+        return f'{fill["line"]}–{fill["end_line"]}'
+    return str(fill["line"])
+
+
 def _trade(t: dict, start: str) -> str:
     label = {"win": "盈利", "loss": "亏损", "flat": "持平", "open": "未平仓"}[
         t["outcome"]
@@ -33,7 +39,7 @@ def _trade(t: dict, start: str) -> str:
         period = f'剩余 {t["remaining_quantity_exact"]} 股'
         end = "尚未平仓"
     rows = "".join(
-        f'<tr><td>{f["line"]}</td><td><code>{escape(f["id"])}</code></td><td>{f["time"]}</td>'
+        f'<tr><td>{_source_lines(f)}</td><td><code>{escape(f["id"])}</code></td><td>{f["time"]}</td>'
         f'<td>{"买入" if f["side"]=="buy" else "卖出"}</td><td>{f["quantity"]}</td>'
         f'<td>{f["price"]}</td><td>{f["fee"]}</td></tr>'
         for f in t["fills"]
@@ -98,7 +104,7 @@ def render(report: dict) -> bytes:
     <p>胜率按盈利笔数占完整交易的比例计算，含持平单。赔率为平均净盈利除以平均净亏损绝对值。
     缺样本时显示 —，赔率需同时有盈利和亏损。</p>
     <section><h2>完整交易 · {history['count']} 笔</h2><p>展开查看原始行和 FIFO 配对。金额以美元计，费用分摊可显示为分数。</p>{details('closed')}</section>
-    <section><h2>未平仓 · {len(report['open'])} 笔</h2><p>仅展示已实现净额，未计入上表。</p>{details('open')}</section>
+    <section><h2>未平仓 · {len(report['open'])} 笔</h2><p>部分卖出的已实现净额与已发生费用单列，清仓前不计入上表。持仓估值不参与统计。</p>{details('open')}</section>
     <section><h2>资料范围</h2><p>{coverage['first_fill'] or '无'} 至 {coverage['last_fill'] or '无'}，
     共 {coverage['included_rows']} 条成交，排除截止后 {coverage['excluded_later_rows']} 条。
     期初空仓由提供者声明。历史仅限所给成交，资料缺口未知。</p>

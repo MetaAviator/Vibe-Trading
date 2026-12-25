@@ -38,7 +38,7 @@ def _local_time(value: str, zone: ZoneInfo | timezone) -> datetime:
 
 def _load(
     source: bytes, mapping: bytes | None, zone: ZoneInfo | timezone
-) -> list[Fill]:
+) -> tuple[list[Fill], dict[int, int]]:
     # Reuse preflight fields and validation, but permit open positions at the cutoff.
     rows = csv.reader(io.StringIO(source.decode("utf-8-sig"), newline=""), strict=True)
     header = next(rows, [])
@@ -46,6 +46,7 @@ def _load(
     indexes = {field: header.index(name) for field, name in columns.items()}
     ids: set[str] = set()
     fills = []
+    end_lines: dict[int, int] = {}
     while True:
         line = rows.line_num + 1
         record = next(rows, None)
@@ -64,12 +65,14 @@ def _load(
             raise ValueError(f"CSV line {line}: gross amount mismatch")
         _local_time(fill.timestamp, zone)
         fills.append(fill)
+        if rows.line_num > line:
+            end_lines[line] = rows.line_num
     if not fills:
         raise ValueError("trade CSV contains no fills")
-    return sorted(fills, key=lambda f: (f.timestamp, f.line))
+    return sorted(fills, key=lambda f: (f.timestamp, f.line)), end_lines
 
 
-def _cycle(fills: list[Fill], remaining: Fraction) -> dict:
+def _cycle(fills: list[Fill], remaining: Fraction, end_lines: dict[int, int]) -> dict:
     legs = []
     net_cents = 0
     allocated = Fraction(0)
@@ -105,6 +108,7 @@ def _cycle(fills: list[Fill], remaining: Fraction) -> dict:
             dict(
                 id=f.identity,
                 line=f.line,
+                **({"end_line": end_lines[f.line]} if f.line in end_lines else {}),
                 time=f.timestamp,
                 side=f.side,
                 quantity=str(f.quantity),
@@ -161,7 +165,7 @@ def performance(
         raise ValueError("confirm a flat opening balance before computing trade cycles")
     zone = timezone.utc if time_zone == "UTC" else ZoneInfo(time_zone)
     start = (_local_time(as_of, zone).date() - timedelta(days=29)).isoformat()
-    ordered = _load(source, mapping, zone)
+    ordered, end_lines = _load(source, mapping, zone)
     balances: dict[str, Fraction] = {}
     pending: dict[str, list[Fill]] = {}
     closed = []
@@ -177,7 +181,7 @@ def performance(
                 f"CSV line {fill.line}: sell exceeds recorded long holdings"
             )
         if balance == 0:
-            closed.append(_cycle(pending.pop(fill.symbol), balance))
+            closed.append(_cycle(pending.pop(fill.symbol), balance, end_lines))
     recent = [trade for trade in closed if trade["closed_at"][:10] >= start]
     return dict(
         schema="journal.trade-cycles.v1",
@@ -198,7 +202,10 @@ def performance(
         recent_30_days=dict(start_date=start, **_summary(recent)),
         history=_summary(closed),
         closed=closed,
-        open=[_cycle(group, balances[symbol]) for symbol, group in pending.items()],
+        open=[
+            _cycle(group, balances[symbol], end_lines)
+            for symbol, group in pending.items()
+        ],
     )
 
 

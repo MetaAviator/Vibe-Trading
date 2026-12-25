@@ -13,9 +13,12 @@ from zipfile import ZipFile
 
 import pytest
 
+from maintenance.journal.examples.csv_lineage_demo import BUNDLE_SHA256, SOURCE_SHA256
+from maintenance.journal.preflight_trades import preflight
 from maintenance.journal.performance_receipt import render
 from maintenance.journal.review_bundle import verify_bundle
 from maintenance.journal.trade_performance import performance
+from maintenance.journal.verify_trade_lineage import verify_trade_lineage
 
 BASE = Path(__file__).resolve().parents[1]
 CSV = BASE / "examples/synthetic_trade_cycles.csv"
@@ -201,3 +204,73 @@ def test_stdlib_cli_and_no_replace(tmp_path):
     target.write_bytes(b"keep")
     assert subprocess.run(command, capture_output=True).returncode == 2
     assert target.read_bytes() == b"keep"
+
+
+def test_original_export_matches_preflight_and_pinned_fifo_by_physical_line():
+    folder = "csv-lineage-starter/maintenance/journal/examples/csv_lineage_demo_inputs/"
+    with ZipFile(BASE / "csv-lineage-starter.zip") as starter:
+        source = starter.read(folder + "original.csv")
+        mapping = starter.read(folder + "column-map.json")
+        bundle = starter.read(folder + "review.zip")
+    prepared, normalized = preflight(source, mapping)
+    audit = verify_trade_lineage(
+        source, bundle, mapping=mapping, expected_source_sha256=SOURCE_SHA256,
+        expected_bundle_sha256=BUNDLE_SHA256,
+    )
+    result = review(source, mapping=mapping)
+    assert result["source_sha256"] == prepared["source_sha256"] == audit["original_source_sha256"]
+    assert result["map_sha256"] == sha256(mapping).hexdigest()
+    assert sha256(normalized).hexdigest() == audit["normalized_sha256"]
+    fills = {f["id"]: f for t in result["closed"] for f in t["fills"]}
+    assert len(fills) == prepared["source_records"] == 5
+    pairs = [leg for t in result["closed"] for leg in t["fifo"]]
+    for leg, verified in zip(pairs, audit["review"]["fifo_matches"], strict=True):
+        for side in ("buy", "sell"):
+            identity = verified[side + "_execution_id"]
+            assert leg[side + "_id"] == identity
+            assert leg[side + "_fee_exact"] == verified[side + "_fee_usd_exact"]
+            origin = verified[side + "_source"]
+            fill = fills[identity]
+            assert fill["line"] == origin["source_line"]
+            assert fill.get("end_line", fill["line"]) == origin["source_end_line"]
+        assert leg["net_usd"] == verified["net_pnl_usd"]
+    html = render(result).decode()
+    assert "2–3</td><td><code>S001" in html and "合成备注" not in html
+    for window in ("recent_30_days", "history"):
+        values = result[window]
+        assert values == review(normalized)[window]
+        assert (values["count"], values["win_rate_pct"], values["payoff_ratio"]) == (2, "50.00", "1.5458")
+        assert values["net_usd"] == audit["review"]["recomputed_fifo_pnl"] == "1.61"
+        assert values["fees_usd"] == audit["review"]["cash_check"]["fees"] == "0.39"
+    with pytest.raises(ValueError, match="line 2"):
+        review(source.replace(b",0.24,USD", b",,USD", 1), mapping=mapping)
+
+
+def test_partial_exit_and_its_fees_enter_both_windows_only_on_final_sale():
+    source = CSV.read_bytes()
+    before = review(source)
+    # Remove just the open cycle and the next-second sale. Both summaries must stay unchanged.
+    without_open = review(b"\n".join(
+        row for row in source.splitlines() if not row.startswith((b"B04,", b"S04,", b"S06,"))
+    ))
+    after = review(source, as_of="2026-01-31 15:00:01")
+    for window, count, rate, ratio, net in [
+        ("recent_30_days", 3, "33.33", "1.7846", "2.44"),
+        ("history", 4, "25.00", "2.1722", "0.44"),
+    ]:
+        assert before[window] == without_open[window]
+        assert before[window]["fees_usd"] == "0.55"
+        totals = after[window]
+        assert (totals["count"], totals["win_rate_pct"], totals["payoff_ratio"]) == (count, rate, ratio)
+        assert (totals["fees_usd"], totals["net_usd"]) == ("0.66", net)
+        assert Decimal(totals["net_usd"]) - Decimal(before[window]["net_usd"]) == Decimal("-3.11")
+
+
+def test_fee_on_prior_close_changes_history_only():
+    # The first sale precedes the recent window by one second.
+    source = CSV.read_bytes()
+    charged = review(source.replace(b"AAA,sell,1,8,8,0,USD", b"AAA,sell,1,8,8,0.50,USD"))
+    assert charged["recent_30_days"] == review(source)["recent_30_days"]
+    history = charged["history"]
+    assert (history["fees_usd"], history["net_usd"], history["payoff_ratio"]) == ("1.05", "3.05", "2.2200")
+    assert (history["count"], history["win_rate_pct"]) == (3, "33.33")

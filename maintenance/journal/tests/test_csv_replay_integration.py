@@ -17,6 +17,7 @@ from maintenance.journal.replay_decision_card import fingerprint, review_card, t
 from maintenance.journal.replay_session_calendar import verify_review_calendar
 from maintenance.journal.review_bundle import build_bundle
 from maintenance.journal.review_trades import build_report
+from maintenance.journal.trade_performance import performance
 from maintenance.journal.verify_trade_lineage import verify_trade_lineage
 
 
@@ -118,3 +119,34 @@ def test_csv_and_calendar_failures_do_not_invalidate_unrelated_evidence():
     )["review"]
     assert audit["cash_check"]["fees"] == "0.39"
     assert audit["recomputed_fifo_pnl"] == "1.61" and audit["fifo_match_count"] == 3
+
+
+def test_performance_separates_pinned_replay_mark_from_closed_trade():
+    runs = _verified_demo_runs()
+    comparison = _compare_runs(runs)
+    manual = _fill_csv(runs["manual"])
+    hold = _fill_csv(runs["hold"])
+    assert manual.startswith(hold)
+    assert comparison["hold"]["marked_pnl_usd"] == "72.00"
+
+    def at_cutoff(source, time):
+        return performance(source, as_of="2025-03-14 " + time, time_zone="UTC", opening_flat=True)
+
+    closed = at_cutoff(manual, "16:00:00")
+    open_only = at_cutoff(hold, "16:00:00")
+    before_sale = at_cutoff(manual, "09:29:59")
+    assert before_sale["coverage"]["excluded_later_rows"] == 1
+    assert before_sale["open"] == open_only["open"]
+    assert open_only["open"][0]["remaining_quantity_exact"] == "45"
+    assert open_only["open"][0]["realized_net_usd"] == "0.00"
+    assert [f["id"] for f in closed["closed"][0]["fills"]] == [
+        comparison["buy"]["execution_id"], comparison["exit"]["execution_id"]
+    ]
+    for window in ("recent_30_days", "history"):
+        assert closed[window]["net_usd"] == comparison["exit"]["realized_pnl_usd"] == "38.25"
+        assert (closed[window]["count"], closed[window]["win_rate_pct"]) == (1, "100.00")
+        assert closed[window]["payoff_ratio"] is None
+        empty = open_only[window]
+        assert before_sale[window] == empty
+        assert (empty["count"], empty["net_usd"], empty["fees_usd"]) == (0, "0.00", "0.00")
+        assert empty["win_rate_pct"] is None and empty["payoff_ratio"] is None

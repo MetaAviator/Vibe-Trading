@@ -56,17 +56,17 @@ $env:PYTHONPATH = 'agent'
 macOS / Linux
 
 ```sh
-PYTHONPATH=agent .venv-journal/bin/python -m pytest maintenance/journal/tests/test_csv_replay_integration.py --disable-socket -v
+PYTHONPATH=agent .venv-journal/bin/python -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py --disable-socket -v
 ```
 
 Windows PowerShell
 
 ```powershell
 $env:PYTHONPATH = 'agent'
-& .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_csv_replay_integration.py --disable-socket -v
+& .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py --disable-socket -v
 ```
 
-两项测试一起核对[原始 CSV 与费用](LOCAL_TRADES.md)、[决定卡](REPLAY_DECISION_CARD.md)、[预记交易日历和退出对照](REPLAY_THESIS_EVIDENCE.md)。
+组合测试一起核对[原始 CSV 与费用](LOCAL_TRADES.md)、[决定卡](REPLAY_DECISION_CARD.md)、[预记交易日历和退出对照](REPLAY_THESIS_EVIDENCE.md)，以及[近 30 日与累计逐单绩效](LOCAL_TRADES.md#逐单绩效与最近-30-日)。
 
 - 闭仓模拟成交按 FIFO 复算为 38.25 USD。持有路径的 72.00 USD 是期末估值，45 股未平仓，预检拒绝导出为闭仓记录。两条路径相差 33.75 USD。
 - 日线模拟成交只提供日期。测试在内存中用 `DEMO` 和 `09:30:00` 补齐 CSV 必填字段，仅用于测试。没有向真实账本写入成交。
