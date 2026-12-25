@@ -17,6 +17,7 @@ from maintenance.journal.replay_decision_card import fingerprint, review_card, t
 from maintenance.journal.replay_session_calendar import verify_review_calendar
 from maintenance.journal.review_bundle import build_bundle
 from maintenance.journal.review_trades import build_report
+from maintenance.journal.strategy_attribution import attribution
 from maintenance.journal.trade_performance import performance
 from maintenance.journal.verify_trade_lineage import verify_trade_lineage
 
@@ -150,3 +151,37 @@ def test_performance_separates_pinned_replay_mark_from_closed_trade():
         assert before_sale[window] == empty
         assert (empty["count"], empty["net_usd"], empty["fees_usd"]) == (0, "0.00", "0.00")
         assert empty["win_rate_pct"] is None and empty["payoff_ratio"] is None
+
+
+def test_replay_split_between_versions_never_books_the_hold_mark():
+    runs = _verified_demo_runs()
+    comparison = _compare_runs(runs)
+    assert comparison["hold"]["marked_pnl_usd"] == "72.00"
+    for name in ("manual", "hold"):
+        source = _fill_csv(runs[name])
+        # The replay itself has no strategy owners. These splits are test inputs only.
+        doc = dict(
+            schema="journal.allocations.v1", mode="synthetic", account_id="demo", portfolio_id="core",
+            source_sha256=sha256(source).hexdigest(), map_sha256=None,
+            runs=[dict(run_id="run" + v, strategy_id="Alpha", version=v) for v in ("1", "2")],
+            allocations=[
+                dict(execution_id=fill["execution_id"], run_id="run" + v, decision_id="d" + v,
+                     order_id=fill["side"], quantity=quantity)
+                for fill in runs[name]["result"]["simulation"]["fills"]
+                for v, quantity in [("1", "15"), ("2", "30")]
+            ],
+        )
+        report = attribution(source, json.dumps(doc).encode(), as_of="2025-03-14 16:00:00",
+                             time_zone="UTC", opening_flat=True)
+        versions = report["strategies"][0]["versions"]
+        assert report["coverage"]["status"] == "complete"
+        for window in ("recent_30_days", "history"):
+            assert report["reconciliation"]["closed_net_minus_account_usd"][window] == "0.00"
+            if name == "manual":
+                assert report["attributed"][window]["net_usd"] == comparison["exit"]["realized_pnl_usd"]
+                assert [v[window]["net_usd"] for v in versions] == ["12.75", "25.50"]
+            else:
+                assert [v["open"][0]["remaining_quantity_exact"] for v in versions] == ["15", "30"]
+                for v in versions:
+                    assert v[window]["count"] == 0 and v[window]["net_usd"] == "0.00"
+                    assert v[window]["win_rate_pct"] is None and v[window]["payoff_ratio"] is None
