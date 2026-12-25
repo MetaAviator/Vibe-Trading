@@ -1,0 +1,6 @@
+execution_id,datetime,symbol,side,quantity,price,amount,fee,currency
+F01,2025-12-23 10:00:00,BBB,buy,3,30,90,0.09,USD
+F02,2025-12-24 11:00:00,BBB,sell,3,31,93,0.06,USD
+F03,2025-12-31 10:00:00,AAA,buy,1,100,100,0,USD
+F04,2026-01-02 11:00:00,AAA,buy,1,120,120,0,USD
+F05,2026-01-05 10:00:00,AAA,sell,2,110,220,0,USD
