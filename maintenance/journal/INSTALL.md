@@ -48,3 +48,26 @@ $env:PYTHONPATH = 'agent'
 样例通过后，可[用自己的规范化成交 CSV 生成本地报告](LOCAL_TRADES.md)。
 
 复制报告、成交 CSV 和研究 ZIP 后，可用 Python 3.12 的标准库在另一台机器复算。[独立复算步骤](SYNTHETIC_REPLAY.md#导出后独立复算)
+
+## 在同一安装环境复核 CSV 与回放 / Check CSV and replay together
+
+在包含 `tests/test_csv_replay_integration.py` 的组合分支，从源码根目录使用上面创建的环境。测试启用网络阻断，仅使用合成资料。
+
+macOS / Linux
+
+```sh
+PYTHONPATH=agent .venv-journal/bin/python -m pytest maintenance/journal/tests/test_csv_replay_integration.py --disable-socket -v
+```
+
+Windows PowerShell
+
+```powershell
+$env:PYTHONPATH = 'agent'
+& .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_csv_replay_integration.py --disable-socket -v
+```
+
+两项测试一起核对[原始 CSV 与费用](LOCAL_TRADES.md)、[决定卡](REPLAY_DECISION_CARD.md)、[预记交易日历和退出对照](REPLAY_THESIS_EVIDENCE.md)。
+
+- 闭仓模拟成交按 FIFO 复算为 38.25 USD。持有路径的 72.00 USD 是期末估值，45 股未平仓，预检拒绝导出为闭仓记录。两条路径相差 33.75 USD。
+- 日线模拟成交只提供日期。测试在内存中用 `DEMO` 和 `09:30:00` 补齐 CSV 必填字段，仅用于测试。没有向真实账本写入成交。
+- 独立的五笔 CSV 样例费用为 0.39 USD，三段 FIFO 合计 1.61 USD。费用缺失时阻断该 CSV。交易日历覆盖不足时停止评分和退出对照。两组证据各自复核，金额不合并。
