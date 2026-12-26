@@ -223,7 +223,7 @@ def test_trial_roundtrip_cli_and_immutable_outputs(tmp_path):
         assert out.read_bytes() == (root / f"{key}.json").read_bytes()
         result = json.loads(out.read_bytes())
         assert result["input_sha256"] == sha256(src.read_bytes()).hexdigest()
-        html = (root / f"{key}.html").read_text()
+        html = (root / f"{key}.html").read_text(encoding="utf-8")
         assert result["input_sha256"] in html and result["policy_sha256"] in html
         assert "default-src 'none'" in html and "<script" not in html
     with pytest.raises(FileExistsError):
