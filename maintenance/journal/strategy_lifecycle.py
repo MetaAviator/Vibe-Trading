@@ -25,8 +25,15 @@ def _load(path):
 def _args():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="action", required=True)
-    for action in ("draft", "inspect", "init", "status", "log", "show", *ACTIONS):
+    for action in ("draft", "inspect", "init", "status", "log", "show", "open-case", *ACTIONS):
         op = sub.add_parser(action, allow_abbrev=False)
+        if action == "open-case":
+            op.add_argument("root", type=Path)
+            for name in ("desk", "key", "evidence"):
+                op.add_argument("--" + name, type=Path, required=True)
+            for name in ("head", "run", "case-id", "request", "note"):
+                op.add_argument("--" + name, required=True)
+            continue
         if action == "draft":
             group = op.add_mutually_exclusive_group(required=True)
             group.add_argument("--intent")
@@ -55,6 +62,12 @@ def _args():
 
 
 def execute(a):
+    if a.action == "open-case":
+        from .strategy_case import open_case
+
+        return open_case(
+            a.root, a.head, a.run, a.desk, _load(a.key), a.case_id, _load(a.evidence), a.request, a.note
+        )
     if a.action == "init":
         initialize(a.root)
         return dict(head=None)
@@ -110,7 +123,7 @@ def execute(a):
 def main():
     try:
         result = execute(_args())
-        print(json.dumps(result, indent=2, ensure_ascii=False))
+        sys.stdout.buffer.write((json.dumps(result, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
         return 0
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, OverflowError, RecursionError) as err:
         print(f"strategy: {err}", file=sys.stderr)

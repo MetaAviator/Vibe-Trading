@@ -115,6 +115,8 @@ def _transition(
             initial_snapshot=refs.get("snapshot"),
             revision=0,
         )
+        if args["kind"] == "allocation" and "run" in refs:
+            state["strategy_record"] = refs["run"]
     elif action == "assign":
         _check(set(args) == {"owner"} and previous == "open", "assignment requires open case")
         _check(team.get(args["owner"], {}).get("role") == state["route"], "incorrect owner role")
@@ -153,6 +155,8 @@ def _transition(
         required = {"evidence"}
         if action == "open":
             required.add("source")
+            if "strategy_record" in state:
+                required.add("run")
         if state["kind"] == "calendar":
             required.add("snapshot")
         _check(set(refs) == required, "wrong evidence set for case")
@@ -169,6 +173,12 @@ def _transition(
             # Keep full reports out of the append-only event log. New submissions
             # pin the deterministic report; replay of older cases stays possible.
             report = check.pop("performance")
+            if "strategy_record" in state:
+                from .strategy_case import verify_link
+
+                check["strategy_run"] = verify_link(
+                    _object(db, state["strategy_record"]), _object(db, refs["evidence"]), report
+                )
             if "performance_schema" in command:
                 _check(report["schema"] == command["performance_schema"], "unexpected performance schema")
                 check["performance_sha256"] = _digest(_encode(report))
@@ -283,6 +293,8 @@ def process(
                 for version, report in reports.items():
                     _publish_new_file(export / f"{version}-performance.json", _encode(report))
             record = dict(case_id=case_id, state=state, events=events, approval_expired=_expired(state))
+            if "strategy_record" in state:
+                record["strategy_record"] = _read_object(_object(db, state["strategy_record"]), "strategy record")
             if reports:
                 record["performance"] = reports
             return record

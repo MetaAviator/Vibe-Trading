@@ -61,3 +61,26 @@ strategy_cli log "$D/my-desk"
 - 历史模拟盈亏包含按最后收盘计价的未平仓头寸。完整观察期结束后由原回放与固定日历验证器独立复算，导出 review.json 及原快照。中途终止保留部分结果，不生成完整回放证明。只要有模拟成交，就另生成 fills.csv、allocations.json 与 [attribution.json](STRATEGY_ATTRIBUTION.md)，含逐单、近 30 日与输入历史统计。CSV 的 UTC 时间仅用于模拟日内排序。没有成交时不虚构空交易。
 - 单次导出仅涵盖该次运行，使用新目录。run.json 提供操作、规则与文件摘要。策略版本为 card.json 摘要，决定 ID 为 decision.json 摘要。成交及分配可用于[缺归因复核](EXCEPTION_CASES.md)。不自动并入账户实绩。
 - 本机操作者为自填标识。能控制目录或系统时钟的人可改变记录。另存最新 head 以发现历史回退。本地快照可能包含完整期间行情，程序按顺序推进，无法证明参与者事前未看过后续数据。盘中可见性未知。仅使用有权处理的材料，不公开本机证据或数据库。
+
+## 将模拟成交缺口送交独立复核
+
+在仓库根目录用新目录运行完整演练。只使用合成 AAA 数据。演练创建本机角色密钥，保管好该目录，分享时只选取允许移交的报告和证据。
+
+```sh
+python3.12 -BS -m maintenance.journal.examples.lifecycle_review private-journal/review-trial
+```
+
+1. 打开 `early.html`、`full.html` 核对两版策略、暂停和恢复记录。演练另外生成缺少止损卖出分配的 `gap.json`，原有清单不变。
+2. 在 `review.html` 查看案件。点击 `full.2` 定位 2026-01-08 的模拟止损步骤。原 CSV 第 3 行卖出 50 股，成交价 97 USD。缺口使整轮暂缓，账户仍保留 −150 USD。
+3. 经办人补回原始清单，复核人核对后批准，协调人关闭。两窗策略各一笔完整交易，净额 −150 USD，费用为零。没有盈利样本，赔率未定义。提前终止的运行仍持有 50 股，浮盈不计入这笔绩效。
+4. `evidence/v1-run` 保存立案时的策略历史摘要、所选运行和确认记录。`v1-source` 为运行导出的成交原件。对照两版 evidence 与 performance.json 可追溯缺口、补件、决定 ID、模拟订单、运行、策略版本和逐单绩效。
+
+已有策略运行和已初始化的[案件目录](EXCEPTION_CASES.md)可单独立案。以下 POSIX 示例假定已设置策略目录、独立保存的历史摘要、运行 ID、案件目录、协调人密钥和待查清单路径。
+
+```sh
+python3.12 -BS -m maintenance.journal.strategy_lifecycle open-case "$STRATEGY" \
+  --head "$HISTORY_HEAD" --run "$RUN" --desk "$CASES" --key "$LEAD_KEY" \
+  --case-id missing-stop --request open-stop --note "核对止损分配" --evidence "$GAP"
+```
+
+只接收已有成交且已完成或提前终止的运行，包括归档记录。立案时按指定摘要重放策略，固定成交、截止时刻、规则和运行事件。后续使用案件自己的 head，按 assign、submit、approve、close 分工。补件必须恢复运行原始分配清单的字节，重新排版也会改变清单摘要。再复算的绩效必须匹配该运行的原始输出。后续归档、版本停用或新建运行不改变已经固定的案件。此流程不向策略目录回写案件，未接入真实账户或外部身份服务。

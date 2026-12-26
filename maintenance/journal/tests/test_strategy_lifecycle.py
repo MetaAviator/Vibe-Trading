@@ -349,3 +349,110 @@ def test_subprocess_trial(tmp_path):
         str(root / "full.html"),
     ]
     assert subprocess.run(cmd, capture_output=True).returncode == 2
+
+
+def test_cli_lifecycle_review_restores_exact_stop_and_links_every_fill(tmp_path):
+    from maintenance.journal.examples.lifecycle_review import review_trial
+
+    root = tmp_path / "review"
+    result = review_trial(root)
+    evidence = root / "evidence"
+    saved = json.loads((evidence / "v1-run").read_bytes())
+    assert result["strategy_record"] == saved
+    report, files = read(root / "desk", saved["head"]).report("full")
+    assert report == saved["report"] == json.loads((root / "full/run.json").read_bytes())
+    assert (evidence / "v1-source").read_bytes() == files["fills.csv"]
+    assert (evidence / "v2-evidence").read_bytes() == files["allocations.json"]
+    assert result["state"]["status"] == "closed"
+    events = result["events"]
+    assert [e["command"]["actor"] for e in events] == ["lead", "lead", "ops", "check", "lead"]
+    assert events[-1]["result"]["approval"]["submission"] == events[2]["result"]["submission"]
+    trace = result["state"]["check"]["strategy_run"]
+    assert trace["confirmation_head"] == report["events"][0]["head"]
+    assert trace["version"] == digest(files["card.json"])
+    assert trace["decision_sha256"] == digest(files["decision.json"])
+    html = (root / "review.html").read_text(encoding="utf-8")
+    for i, fill in enumerate(report["run"]["simulation"]["fills"], 1):
+        row = trace["executions"][f"full.{i}"]
+        assert row["simulation_id"] == fill["execution_id"] and row["line"] == i + 1
+        step = next(e for e in report["events"] if e["head"] == row["step_head"])
+        assert step["command"]["action"] == "step" and step["result"]["last_session"] == fill["date"]
+        assert f'href="#step-{step["head"]}"' in html and f'id="step-{step["head"]}"' in html
+    before, after = result["performance"]["v1"], result["performance"]["v2"]
+    assert before["withheld"][0]["gaps"] == [dict(execution_id="full.2", line=3, missing_quantity_exact="50")]
+    assert before["account"] == after["account"]
+    assert encode(after) == files["attribution.json"]
+    assert digest(encode(after)) == trace["expected_performance_sha256"]
+    for window in ("recent_30_days", "history"):
+        assert before["attributed"][window]["count"] == 0
+        stats = after["attributed"][window]
+        assert (stats["count"], stats["net_usd"], stats["fees_usd"]) == (1, "-150.00", "0.00")
+        assert stats["win_rate_pct"] == "0.00" and stats["payoff_ratio"] is None
+        assert after["reconciliation"]["closed_net_minus_account_usd"][window] == "0.00"
+
+
+def test_case_pins_finished_run_and_keeps_terminated_shares_open(desk, tmp_path):
+    from maintenance.journal import case_store
+    from maintenance.journal.strategy_case import open_case
+
+    root = tmp_path / "audit"
+    case_store.initialize(root)
+    lead = (root / "keys/lead.key").read_bytes()
+    desk.act("step")
+    desk.act("pause")
+    stale = desk.head
+    with pytest.raises(ValueError, match="finished paper run"):
+        open_case(desk.root, desk.head, "r", root, lead, "C", b"{}", "open", "not finished")
+    desk.act("terminate")
+    files = desk.report()[1]
+    gap = encode(dict(json.loads(files["allocations.json"]), allocations=[]))
+    with pytest.raises(ValueError, match="unexpected history head"):
+        open_case(desk.root, stale, "r", root, lead, "C", gap, "open", "stale")
+    opened = open_case(desk.root, desk.head, "r", root, lead, "C", gap, "open", "missing entry")
+    pinned = desk.head
+    desk.act("archive")
+    desk.act("retire", version=desk.v)
+    assigned = case_store.process(root, lead, "C", "assign", head=opened["applied_head"], request="assign",
+                                  note="assign ops", args=dict(owner="ops"))
+    case_store.process(root, (root / "keys/ops.key").read_bytes(), "C", "submit", request="submit",
+                       head=assigned["applied_head"], note="repair", objects={"evidence": files["allocations.json"]})
+    saved = case_store.process(root, lead, "C")
+    assert saved["strategy_record"]["head"] == pinned
+    assert saved["strategy_record"]["report"]["run"]["simulation"]["pnl_cents"] == "5000"
+    restored = saved["performance"]["v2"]
+    assert restored["reconciliation"]["attributed"]["positions_exact"] == {"AAA": "50"}
+    for window in ("recent_30_days", "history"):
+        assert restored["attributed"][window]["count"] == 0
+        assert restored["attributed"][window]["net_usd"] == "0.00"
+
+
+def test_wrong_stop_ownership_or_changed_strategy_evidence_cannot_advance(desk, tmp_path):
+    from maintenance.journal import case_store
+    from maintenance.journal.strategy_case import open_case
+
+    root = tmp_path / "audit"
+    case_store.initialize(root)
+    lead = (root / "keys/lead.key").read_bytes()
+    ops = (root / "keys/ops.key").read_bytes()
+    for _ in range(3):
+        desk.act("step")
+    files = desk.report()[1]
+    full = json.loads(files["allocations.json"])
+    gap = encode(dict(full, allocations=full["allocations"][:1]))
+    opened = open_case(desk.root, desk.head, "r", root, lead, "C", gap, "open", "missing stop")
+    assigned = case_store.process(root, lead, "C", "assign", head=opened["applied_head"], request="assign",
+                                  note="assign ops", args=dict(owner="ops"))
+    head = assigned["applied_head"]
+    for field in ("decision_id", "order_id", "version", "strategy_id"):
+        changed = deepcopy(full)
+        target = changed["runs"][0] if field in ("version", "strategy_id") else changed["allocations"][-1]
+        target[field] = "other"
+        with pytest.raises(ValueError, match="does not match|existing runs changed"):
+            case_store.process(root, ops, "C", "submit", head=head, request=field, note="wrong identity",
+                               objects={"evidence": encode(changed)})
+    assert len(case_store.process(root, lead, "C", head=head)["events"]) == 2
+    with sqlite3.connect(root / "cases.sqlite") as db:
+        db.execute("DELETE FROM objects WHERE digest=?", (opened["state"]["strategy_record"],))
+    with pytest.raises(ValueError, match="missing or changed case evidence"):
+        case_store.process(root, ops, "C", "submit", head=head, request="fix", note="restore",
+                           objects={"evidence": files["allocations.json"]})

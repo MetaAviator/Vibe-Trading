@@ -121,6 +121,37 @@ def _performance(report: dict, revision: int, pin: str | None) -> str:
     )
 
 
+def _run_trace(record: dict) -> str:
+    if "strategy_record" not in record:
+        return ""
+    from .strategy_receipt import _NAMES
+
+    saved = record["strategy_record"]
+    link = record["state"]["check"]["strategy_run"]
+    events = []
+    for event in saved["report"]["events"]:
+        cmd = event["command"]
+        session = event["result"].get("last_session") or ""
+        events.append(
+            f'<li id="step-{event["head"]}">{_NAMES[cmd["action"]]} · {session} '
+            f'· {escape(cmd["actor"])} · {escape(cmd["note"])}<br><code>{event["head"]}</code></li>'
+        )
+    rows = []
+    for execution, fill in link["executions"].items():
+        price = _fixed(Fraction(fill["price_cents"], 100))
+        rows.append(
+            f'<li><a href="#step-{fill["step_head"]}">{escape(execution)} · 原行 {fill["line"]}</a> '
+            f'· {escape(fill["simulation_id"])} · {fill["shares"]} 股 × {price} USD</li>'
+        )
+    return (
+        f'<section><h2>策略运行 · {escape(link["strategy_id"])} / {escape(link["run_id"])}</h2>'
+        f'<p>确认版本 <code>{link["version"]}</code><br>决定 <code>{link["decision_sha256"]}</code></p>'
+        f'<p>点击成交查看产生该笔成交的模拟步骤。时间来自历史日线。</p><ul>{"".join(rows)}</ul>'
+        f'<ol>{"".join(events)}</ol><p>策略历史摘要 <code>{link["history_head"]}</code></p>'
+        '<p>操作者为本机填写的标识。导出的 v1-run 保存立案时的运行记录和文件摘要。</p></section>'
+    )
+
+
 def render(record: dict) -> bytes:
     state = record["state"]
     log = []
@@ -165,6 +196,7 @@ def render(record: dict) -> bytes:
     <title>异常复核 · {escape(record['case_id'])}</title><style>{_CSS}</style></head>
     <body><main><small>RIX JOURNAL LAB　/　离线演练</small><h1>{_KINDS[state['kind']]} · {escape(record['case_id'])}</h1>
     <dl class="summary">{intro}</dl><p>按保存的原件重新核对。身份基于本机角色密钥，时间使用 UTC。记录反映导出时的状态，关闭时重新检查审批期限。</p>
+    {_run_trace(record)}
     <section class="{state['status']}"><h2>处置记录</h2>{''.join(log)}</section><section><h2>最新事件 SHA256</h2>
     <code>{state['head']}</code><p>请将摘要另存，用于验证后续移交的历史版本。</p></section>
     </main></body></html>""".encode()

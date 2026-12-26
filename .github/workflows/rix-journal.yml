@@ -168,13 +168,13 @@ jobs:
           python -S -m maintenance.journal.review_trades "$RUNNER_TEMP/local-review/trades.csv" \
             --verify-report "$RUNNER_TEMP/local-review/report.json" --verify-fifo
 
-      - name: Verify CSV, replay, performance, attribution and exception cases in one installation
+      - name: Verify CSV, replay, performance, attribution, exception cases and strategy lifecycle in one installation
         env:
           PYTHONPATH: agent
         run: |
           python -m venv .venv-journal
           .venv-journal/bin/python -m pip install --require-hashes -r maintenance/journal/requirements.lock
-          .venv-journal/bin/python -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py maintenance/journal/tests/test_exception_cases.py --disable-socket -v
+          .venv-journal/bin/python -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py maintenance/journal/tests/test_exception_cases.py maintenance/journal/tests/test_strategy_lifecycle.py --disable-socket -v
 
   windows-installation:
     name: Try the reader ZIP and install Journal Lab on Windows
@@ -235,11 +235,11 @@ jobs:
           maintenance/journal/tests/test_csv_lineage_starter.py
           maintenance/journal/tests/test_trial_downloads.py
           --disable-socket -v
-      - name: Verify CSV, replay, performance, attribution and exception cases in one installation
+      - name: Verify CSV, replay, performance, attribution, exception cases and strategy lifecycle in one installation
         env:
           PYTHONPATH: agent
         run: |
-          & .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py maintenance/journal/tests/test_exception_cases.py --disable-socket -v
+          & .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py maintenance/journal/tests/test_exception_cases.py maintenance/journal/tests/test_strategy_lifecycle.py --disable-socket -v
       - name: Generate and reopen the report with the documented commands
         run: |
           $env:PYTHONPATH = "agent"
