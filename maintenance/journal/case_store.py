@@ -80,7 +80,10 @@ def _object(db: sqlite3.Connection, digest: str) -> bytes:
     return row[0]
 
 
-def _transition(db: sqlite3.Connection, team: dict, state: dict, command: dict, at: datetime) -> dict:
+def _transition(
+    db: sqlite3.Connection, team: dict, state: dict, command: dict, at: datetime,
+    reports: dict | None = None,
+) -> dict:
     action = command["action"]
     actor = command["actor"]
     role = team[actor]["role"]
@@ -162,6 +165,15 @@ def _transition(db: sqlite3.Connection, team: dict, state: dict, command: dict, 
             _object(db, state["initial"]),
             _object(db, state["initial_snapshot"]) if state["initial_snapshot"] else None,
         )
+        if state["kind"] == "allocation":
+            # Keep full reports out of the append-only event log. New submissions
+            # pin the deterministic report; replay of older cases stays possible.
+            report = check.pop("performance")
+            if "performance_schema" in command:
+                _check(report["schema"] == command["performance_schema"], "unexpected performance schema")
+                check["performance_sha256"] = _digest(_encode(report))
+            if reports is not None:
+                reports[f'v{state["revision"] + 1}'] = report
         if action == "open":
             _check(check["issues"], "no exception found")
         else:
@@ -182,7 +194,9 @@ def _transition(db: sqlite3.Connection, team: dict, state: dict, command: dict, 
     )
 
 
-def _replay(db: sqlite3.Connection, case_id: str, team: dict, team_sha: str) -> tuple[dict, list]:
+def _replay(
+    db: sqlite3.Connection, case_id: str, team: dict, team_sha: str, reports: dict | None = None,
+) -> tuple[dict, list]:
     state = {}
     events = []
     seen = set()
@@ -199,7 +213,7 @@ def _replay(db: sqlite3.Connection, case_id: str, team: dict, team_sha: str) -> 
         at = datetime.fromisoformat(event["at"])
         _check(at.tzinfo is not None and (last is None or at >= last), "invalid event chronology")
         last = at
-        result = _transition(db, team, state, command, at)
+        result = _transition(db, team, state, command, at, reports)
         _check(_encode(result) == _encode(event["result"]), "case replay disagrees with recorded result")
         state["head"] = digest
         events.append(dict(**event, head=digest))
@@ -255,7 +269,8 @@ def process(
                     )
                 )
             return dict(cases=rows)
-        state, events = _replay(db, case_id, team, team_sha)
+        reports = {} if action == "show" else None
+        state, events = _replay(db, case_id, team, team_sha, reports)
         if action == "show":
             _check(events, "unknown case")
             _check(head is None or state["head"] == head, "unexpected case head")
@@ -265,7 +280,12 @@ def process(
                     version = event["result"]["revision"]
                     for name, digest in event["command"]["objects"].items():
                         _publish_new_file(export / f"v{version}-{name}", _object(db, digest))
-            return dict(case_id=case_id, state=state, events=events, approval_expired=_expired(state))
+                for version, report in reports.items():
+                    _publish_new_file(export / f"{version}-performance.json", _encode(report))
+            record = dict(case_id=case_id, state=state, events=events, approval_expired=_expired(state))
+            if reports:
+                record["performance"] = reports
+            return record
         _label(request)
         _check(isinstance(note, str) and 0 < len(note.strip()) <= 512, "supply a short audit note")
         objects = objects or {}
@@ -288,11 +308,17 @@ def process(
         )
         for event in events:
             if event["command"]["request"] == request:
+                original = event["command"].copy()
+                original.pop("performance_schema", None)
                 _check(
-                    _encode(command) == _encode(event["command"]),
+                    _encode(command) == _encode(original),
                     "request ID already used for different input",
                 )
                 return dict(case_id=case_id, state=state, retry=True, applied_head=event["head"])
+        if (action == "open" and args and args.get("kind") == "allocation") or (
+            action == "submit" and state.get("kind") == "allocation"
+        ):
+            command["performance_schema"] = "journal.attribution.v1"
         for name, payload in objects.items():
             db.execute("INSERT OR IGNORE INTO objects VALUES(?,?)", (refs[name], payload))
         at = _now()

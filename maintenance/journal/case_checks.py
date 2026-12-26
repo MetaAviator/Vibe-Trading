@@ -121,6 +121,7 @@ def _allocation(source: bytes, data: bytes, options: dict, initial: bytes) -> di
     return dict(
         scope=scope,
         coverage=result["coverage"],
+        performance=result,
         issues=[dict(code="missing_allocation", **group) for group in result["withheld"]],
     )
 

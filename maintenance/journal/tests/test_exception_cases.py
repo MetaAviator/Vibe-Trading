@@ -432,3 +432,89 @@ def test_replay_recomputes_even_if_recorded_result_and_hash_are_changed(team):
         db.execute("UPDATE events SET payload=?,digest=? WHERE seq=3", (data, digest(data)))
     with pytest.raises(ValueError, match="replay disagrees"):
         show(team)
+
+
+def test_allocation_review_binds_both_windows_to_evidence_and_closure(team, tmp_path):
+    head = submit(team)
+    pending = show(team, head=head)
+    assert pending["state"]["status"] == "pending" and pending["state"]["approval"] is None
+    with pytest.raises(ValueError, match="approval required"):
+        act(team, "lead", "close", "early", head)
+    approved = act(team, "check", "approve", "approve", head, minutes=15)
+    last = act(team, "lead", "close", "close", approved)
+    folder = tmp_path / "receipt"
+    record = show(team, head=last, export=folder)
+    assert pending["performance"] == record["performance"]
+    initial, _, submitted, review, closed = record["events"]
+    before, after = record["performance"]["v1"], record["performance"]["v2"]
+    assert before["account"] == after["account"]
+    assert before["coverage"]["withheld_rows"] == 3
+    assert after["coverage"]["attributed_rows"] == 5
+    assert before["attributed"]["recent_30_days"]["win_rate_pct"] is None
+    assert before["attributed"]["history"]["count"] == 2
+    recent, total = after["attributed"]["recent_30_days"], after["attributed"]["history"]
+    assert (recent["count"], recent["win_rate_pct"], recent["payoff_ratio"]) == (2, "50.00", "1.0000")
+    assert (total["count"], total["win_rate_pct"], total["payoff_ratio"]) == (4, "75.00", "0.4283")
+    assert total["net_usd"] == after["account"]["history"]["net_usd"] == "2.85"
+    assert total["fees_usd"] == "0.15"
+    for n, event in enumerate([initial, submitted], 1):
+        raw = (folder / f"v{n}-performance.json").read_bytes()
+        report = json.loads(raw)
+        assert report == record["performance"][f"v{n}"]
+        assert report["manifest_sha256"] == event["command"]["objects"]["evidence"]
+        assert report["account"]["source_sha256"] == digest(CSV)
+        assert digest(raw) == event["result"]["check"]["performance_sha256"]
+    for event in [review, closed]:
+        result = event["result"]
+        assert result["approval"]["submission"] == submitted["result"]["submission"]
+        assert result["check"]["performance_sha256"] == digest(raw)
+    html = render(record).decode()
+    assert 'href="#v2"' in html and 'id="v2"' in html
+    assert "F05 · 原行 6" in html and "0.4283" in html and digest(raw) in html
+
+
+def test_changed_performance_blocks_close_even_if_coverage_is_unchanged(team, monkeypatch):
+    from maintenance.journal import case_checks
+
+    approved = approve(team)
+    original = case_checks.attribution
+
+    def changed(source, manifest, **options):
+        report = original(source, manifest, **options)
+        if manifest == FULL:
+            report["attributed"]["history"]["net_usd"] = "99.00"
+        return report
+
+    with monkeypatch.context() as patch:
+        patch.setattr(case_checks, "attribution", changed)
+        with pytest.raises(ValueError, match="replay disagrees"):
+            act(team, "lead", "close", "no", approved)
+    assert show(team, head=approved)["state"]["status"] == "approved"
+
+
+def test_shared_aaa_repair_restores_withheld_cycle_only(team):
+    from maintenance.journal.tests.test_attribution_integration import shared_aaa
+
+    source, complete = shared_aaa()
+    partial = dict(complete, allocations=[
+        a for a in complete["allocations"] if (a["execution_id"], a["run_id"]) != ("S15", "A2")
+    ])
+    head = start(team, source=source, bad=encode(partial))
+    head = act(team, "lead", "assign", "assign", head, owner="ops")
+    head = act(team, "ops", "submit", "fix", head, objects={"evidence": encode(complete)})
+    head = act(team, "check", "approve", "approve", head, minutes=15)
+    head = act(team, "lead", "close", "close", head)
+    reports = show(team, head=head)["performance"]
+    before, after = reports["v1"], reports["v2"]
+    assert before["withheld"][0]["gaps"] == [dict(execution_id="S15", line=13, missing_quantity_exact="1")]
+    assert before["account"] == after["account"]
+    assert before["reconciliation"]["closed_net_minus_account_usd"] is None
+    for window, count, net, fees in [("recent_30_days", 9, "2.00", "0.27"), ("history", 12, "1.00", "0.36")]:
+        initial, corrected = before["attributed"][window], after["attributed"][window]
+        assert initial["count"] + 3 == corrected["count"] == count
+        assert (corrected["net_usd"], corrected["fees_usd"]) == (net, fees)
+        assert after["reconciliation"]["closed_net_minus_account_usd"][window] == "0.00"
+    assert before["attributed"]["history"]["net_usd"] == "-1.00"
+    assert after["reconciliation"]["attributed"]["positions_exact"] == {"AAA": "6"}
+    restored = after["strategies"][0]["versions"][1]["closed"][2]["fills"][-1]
+    assert (restored["id"], restored["run_id"], restored["fee"]) == ("S15", "A2", "1/50")

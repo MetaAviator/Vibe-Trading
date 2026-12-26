@@ -56,14 +56,14 @@ $env:PYTHONPATH = 'agent'
 macOS / Linux
 
 ```sh
-PYTHONPATH=agent .venv-journal/bin/python -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py --disable-socket -v
+PYTHONPATH=agent .venv-journal/bin/python -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py maintenance/journal/tests/test_exception_cases.py --disable-socket -v
 ```
 
 Windows PowerShell
 
 ```powershell
 $env:PYTHONPATH = 'agent'
-& .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py --disable-socket -v
+& .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py maintenance/journal/tests/test_exception_cases.py --disable-socket -v
 ```
 
 组合测试一起核对[原始 CSV 与费用](LOCAL_TRADES.md)、[决定卡](REPLAY_DECISION_CARD.md)、[预记交易日历和退出对照](REPLAY_THESIS_EVIDENCE.md)，以及[近 30 日与累计逐单绩效](LOCAL_TRADES.md#逐单绩效与最近-30-日)。
@@ -72,3 +72,4 @@ $env:PYTHONPATH = 'agent'
 - 日线模拟成交只提供日期。测试在内存中用 `DEMO` 和 `09:30:00` 补齐 CSV 必填字段，仅用于测试。没有向真实账本写入成交。
 - 独立的五笔 CSV 样例费用为 0.39 USD，三段 FIFO 合计 1.61 USD。费用缺失时阻断该 CSV。交易日历覆盖不足时停止评分和退出对照。两组证据各自复核，金额不合并。
 - [多策略归因](STRATEGY_ATTRIBUTION.md)核对共享成交的分配与缺口。另以合成的 15 股和 30 股分配复算同一回放，退出净额分别为 12.75 和 25.50 USD，持有时均无完整交易。
+- [交易团队异常复核](EXCEPTION_CASES.md)在同一环境检查结单、归因和回放缺日。补证前后重算绩效，覆盖独立复核、审批失效及关闭前的证据校验。
