@@ -34,7 +34,7 @@ def cli(*args):
     return json.loads(data)
 
 
-def trial(root: Path):
+def trial(root: Path, *, reviewed=None):
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
     db = root / "desk"
     snapshot = root / "market.json"
@@ -54,7 +54,7 @@ def trial(root: Path):
         )
         head = response["head"]
 
-    def confirm(name, text):
+    def confirm(name, text, expected=None):
         card = root / name
         info = cli(
             "draft",
@@ -71,7 +71,12 @@ def trial(root: Path):
             *inputs,
         )
         version = info["version"]
-        act("confirm", "演练确认规则", "--card", card, "--version", version, *inputs)
+        note = "演练确认规则"
+        if expected is not None:
+            if version != expected["version"]:
+                raise ValueError("draft differs from independently reviewed version")
+            note += " · 风险复核 " + expected["review_sha256"]
+        act("confirm", note, "--card", card, "--version", version, *inputs)
         return version
 
     first = confirm("first.json", INTENT)
@@ -79,7 +84,8 @@ def trial(root: Path):
     act("start", "开始首轮", *a, "--version", first)
     act("step", "观察首日", *a)
     act("pause", "检查持仓", *a)
-    second = confirm("second.json", INTENT.replace("99.00", "99.50"))
+    text = reviewed["intent"] if reviewed else INTENT.replace("99.00", "99.50")
+    second = confirm("second.json", text, reviewed)
     act("terminate", "保留持仓记录", *a)
     act("archive", "归档提前终止的任务", *a)
     act("retire", "停用旧版", "--version", first)

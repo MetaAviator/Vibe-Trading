@@ -81,3 +81,23 @@ python3.12 -BS -m maintenance.journal.a2a_fifo "$D/analysis.json" --scope attrib
 ```
 
 服务仅用于受信任的本机演练。令牌不提供多用户身份、不可抵赖的审计或跨组织隔离。没有远程写权限。合成任务不能说明真实交易表现或语言模型能力。
+
+## 从策略建议到绩效和升级结论
+
+以下命令从仓库根目录运行固定的 AAA 历史模拟。Python 3.12 标准库即可。只用新的本机私有目录，内含本机角色密钥、数据库和模拟证据，请勿整体上传或分享。
+
+```sh
+python3.12 -BS -m maintenance.journal.agent_governance private-journal/agent-trial
+```
+
+打开输出目录的 `index.html`。不提供模型观测时，模型列为未评估。要一起复评[同题对照](PAIRED_EVALUATION.md)，使用已独立保存的观测摘要，换一个新目录。
+
+```sh
+python3.12 -BS -m maintenance.journal.agent_governance private-journal/agent-replay \
+  --capture private-journal/paired-run/capture.json --sha256 CAPTURE_SHA256
+```
+
+- `visible.json` 仅含截止日及此前资料。固定合成分析角色只生成 `proposal.json`，权限限于 analysis:read。建议不能委派、批准或下单，不能带额外操作。规则复核重新评分 16 项控制任务，检查输入摘要、确认版本、模拟范围和 100 USD 风险预算。范围越权、任务缺失或风险复核不匹配时阻断。规则角色不使用模型的意见授权。
+- [模拟运行](STRATEGY_LIFECYCLE.md)的协调脚本以独立操作记录确认版本，确认备注绑定 `risk.json` 摘要。演练保留首版未平仓，并用新版模拟跳空止损。移除 full.2 分配后，经过立案、分派、补证、独立角色复核和关闭。重新读取策略和案件数据库，核对当前版本、逐笔成交和两窗归因。最终亏损 150 USD，超过风险预算 50 USD。提前终止的 50 USD 浮盈单列。
+- `report.json` 记录各阶段摘要和可核对文件列表。页面中的成交链接跳到具体的模拟步骤，案件链接可查看两版依据。控制测试结果、模拟盈亏和模型升级判断独立显示。固定建议用于验证流程，不能据此推断模型提出该笔交易或具有投资收益。
+- 既有模型观测只读复评，模型并无实际工具权限。结论为阻止升级时仍写出报告并返回 1。缺失观测摘要或证据不一致时返回 2。未提供观测且演练完成，或模型全部满足既定条件时返回 0。任何状态均不自动升级、执行实盘或改变权限。历史模型和本机模拟角色均不提供真人身份认证。

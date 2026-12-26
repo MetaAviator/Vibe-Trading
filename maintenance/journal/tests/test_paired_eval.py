@@ -239,3 +239,35 @@ def test_ignored_bad_reviewer_still_blocks_upgrade(capture):
     assert data["roles"]["risk"]["correct"] == 77
     assert data["gate"] == "blocked"
     assert paired_receipt.render(json.loads(encode(data))) == paired_receipt.render(data)
+
+
+def test_historical_suite_keeps_both_pins_and_refuses_changed_questions(suite):
+    old = paired_suite.historical(suite)
+    assert digest(encode(old)) == paired_suite.HISTORICAL_SUITE
+    assert suite["baseline"]["tool_sha256"] != old["baseline"]["tool_sha256"]
+    assert old["cards"] == suite["cards"]
+    changed = deepcopy(suite)
+    changed["cards"][0]["input"]["proposal"] = "different question"
+    with pytest.raises(ValueError, match="historical suite mismatch"):
+        paired_suite.historical(changed)
+
+
+def test_risk_veto_blocks_promotion_and_case_recovery_cannot_erase_it(capture, tmp_path):
+    from maintenance.journal.agent_governance import exercise
+
+    # Only an injected reviewer error. No inference endpoint in the test.
+    change(vote(capture, "account", "risk"), decision="block", reason="gap")
+    capture["suite_sha256"] = paired_suite.HISTORICAL_SUITE
+    raw = encode(capture)
+    root = tmp_path / "governance"
+    result = exercise(root, raw, digest(raw))
+    assert result["comparison"]["differences"]["disagree"] == 1
+    assert result["comparison"]["summary"]["reviewed"]["false_alarm"] == 1
+    assert result["model_gate"] == "blocked" and not result["automatic_promotion"]
+    out = result["outcome"]
+    assert out["case_id"] == "missing-stop" and out["closure_reviewer"] == "check"
+    assert out["loss_above_budget_cents"] == 5000 and out["open_run"]["shares_at_horizon"] == 50
+    assert out["strategy_run"]["executions"]["full.2"]["line"] == 3
+    for key in ("history", "recent_30_days"):
+        assert (out[key]["net_usd"], out[key]["count"], out[key]["payoff_ratio"]) == ("-150.00", 1, None)
+    assert "阻止升级" in (root / "index.html").read_text(encoding="utf-8")

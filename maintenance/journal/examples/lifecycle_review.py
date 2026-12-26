@@ -10,8 +10,8 @@ from .lifecycle_trial import cli, trial
 from ..strategy_card import encode
 
 
-def review_trial(root: Path) -> dict:
-    status = trial(root)
+def review_trial(root: Path, *, reviewed=None) -> dict:
+    status = trial(root, reviewed=reviewed)
     desk = root / "cases"
     full = root / "full" / "allocations.json"
     manifest = json.loads(full.read_bytes())
