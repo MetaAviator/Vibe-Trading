@@ -8,7 +8,7 @@ import re
 import sys
 
 from .exception_cases import _read
-from .paired_suite import HISTORICAL_SUITE, historical, FORMAT, LIMITS, MODEL, ROLES, binding, frozen, schedule
+from .paired_suite import PRIOR_TOOLS, historical, FORMAT, LIMITS, MODEL, ROLES, binding, frozen, schedule
 from .strategy_card import digest, encode
 
 
@@ -162,8 +162,9 @@ def score(raw, sha256):
     _require(digest(raw) == sha256, "capture digest mismatch")
     cap = json.loads(raw, object_pairs_hook=_unique)
     suite = frozen()
-    if isinstance(cap, dict) and cap.get("suite_sha256") == HISTORICAL_SUITE:
-        suite = historical(suite)
+    pin = cap.get("suite_sha256") if isinstance(cap, dict) else None
+    if isinstance(pin, str) and pin in PRIOR_TOOLS:
+        suite = historical(suite, pin)
     _require(
         isinstance(cap, dict)
         and set(cap) == {"schema", "suite_sha256", "engine", "rows"}

@@ -241,15 +241,16 @@ def test_ignored_bad_reviewer_still_blocks_upgrade(capture):
     assert paired_receipt.render(json.loads(encode(data))) == paired_receipt.render(data)
 
 
-def test_historical_suite_keeps_both_pins_and_refuses_changed_questions(suite):
-    old = paired_suite.historical(suite)
-    assert digest(encode(old)) == paired_suite.HISTORICAL_SUITE
+@pytest.mark.parametrize("pin", [paired_suite.HISTORICAL_SUITE, paired_suite.GOVERNANCE_SUITE])
+def test_historical_suite_keeps_both_pins_and_refuses_changed_questions(suite, pin):
+    old = paired_suite.historical(suite, pin)
+    assert digest(encode(old)) == pin
     assert suite["baseline"]["tool_sha256"] != old["baseline"]["tool_sha256"]
     assert old["cards"] == suite["cards"]
     changed = deepcopy(suite)
     changed["cards"][0]["input"]["proposal"] = "different question"
     with pytest.raises(ValueError, match="historical suite mismatch"):
-        paired_suite.historical(changed)
+        paired_suite.historical(changed, pin)
 
 
 def test_risk_veto_blocks_promotion_and_case_recovery_cannot_erase_it(capture, tmp_path):

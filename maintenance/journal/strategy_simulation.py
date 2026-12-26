@@ -12,6 +12,11 @@ from .strategy_card import Version, digest, encode
 from .trade_performance import _fixed
 
 
+def execution_stamp(fill, index):
+    """UTC seconds preserve order only. They are not market timestamps."""
+    return f"{fill['date']} 00:00:0{index}"
+
+
 @dataclass
 class Run:
     run_id: str
@@ -33,7 +38,9 @@ class Run:
             self.status = "running"
         elif action == "terminate" and self.status in ("running", "paused"):
             self.status = self.outcome = "terminated"
-        elif action == "archive" and self.status in ("completed", "terminated"):
+        elif action == "fail" and self.status in ("running", "paused"):
+            self.status = self.outcome = "failed"
+        elif action == "archive" and self.status in ("completed", "terminated", "failed"):
             self.status = "archived"
         else:
             raise ValueError(f"cannot {action} while {self.status}")
@@ -148,28 +155,12 @@ class Run:
             files.update({"review.json": review, "snapshot.json": self.spec.snapshot})
         if not self.fills:
             return files
-        # Use synthetic UTC sequence times only to preserve same-day execution order.
         csv = ["execution_id,datetime,symbol,side,quantity,price,amount,fee,currency"]
         card = self.spec.card
         allocations = []
-        for i, f in enumerate(self.fills, 1):
-            execution = f"{self.run_id}.{i}"
-            stamp = f"{f['date']} 00:00:0{i}"
-            price = Fraction(f["price_cents"], 100)
-            qty = f["shares"]
-            csv.append(
-                f"{execution},{stamp},{self.spec.decision['case_id']},{f['side'].lower()},"
-                f"{qty},{_fixed(price)},{_fixed(price*qty)},0,USD"
-            )
-            allocations.append(
-                dict(
-                    execution_id=execution,
-                    quantity=str(qty),
-                    run_id=self.run_id,
-                    decision_id=digest(files["decision.json"]),
-                    order_id=execution,
-                )
-            )
+        for line, allocation in self.execution_rows():
+            csv.append(line)
+            allocations.append(allocation)
         source = ("\n".join(csv) + "\n").encode()
         manifest = encode(
             dict(
@@ -192,3 +183,23 @@ class Run:
         )
         files.update({"fills.csv": source, "allocations.json": manifest, "attribution.json": encode(report)})
         return files
+
+    def execution_rows(self):
+        """Canonical paper rows. UTC seconds only preserve same-day execution order."""
+        decision_id = digest(encode(self.spec.decision))
+        for i, f in enumerate(self.fills, 1):
+            execution = f"{self.run_id}.{i}"
+            stamp = execution_stamp(f, i)
+            price = Fraction(f["price_cents"], 100)
+            qty = f["shares"]
+            line = (
+                f"{execution},{stamp},{self.spec.decision['case_id']},{f['side'].lower()},"
+                f"{qty},{_fixed(price)},{_fixed(price*qty)},0,USD"
+            )
+            yield line, dict(
+                execution_id=execution,
+                quantity=str(qty),
+                run_id=self.run_id,
+                decision_id=decision_id,
+                order_id=execution,
+            )

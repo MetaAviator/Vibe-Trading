@@ -319,22 +319,28 @@ def build():
 
 
 # The historical capture was made before the lifecycle and case integrations.
-# Keep both complete suite pins. Never substitute the old ID on a new capture.
+# Keep each complete suite pin. Never substitute an old ID on a new capture.
 HISTORICAL_SUITE = "967ef36e30e5c98cef7632160f618ab1e602444e9955eef27fe6453807e3173b"
 HISTORICAL_TOOL = "ae6f074d9aea5ea5c32ca88b35f75910dc7fd3f583dce77b303f65ab2aed4160"
+
+GOVERNANCE_SUITE = "2f671a547c6f498f5a032465265a4411002a9a629fef3c64353a62b28de47944"
+PRIOR_TOOLS = {
+    HISTORICAL_SUITE: HISTORICAL_TOOL,
+    GOVERNANCE_SUITE: "98c2174f993fdde096dcd208c6dc9c65a9cc668b7b152d8afb3e02bb6908d031",
+}
 
 
 def frozen():
     suite = build()
-    if digest(encode(suite)) != "2f671a547c6f498f5a032465265a4411002a9a629fef3c64353a62b28de47944":
+    if digest(encode(suite)) != "718e0c607b0d292b66d683fa34bfda19470ec704d4a2b87aa2f04b595bf3885c":
         raise ValueError("changed tasks, deterministic baseline, policy or tool versions")
     return suite
 
 
-def historical(current):
+def historical(current, pin=HISTORICAL_SUITE):
     """Only replay when every question, policy, role and expected answer is identical."""
-    original = dict(current, baseline=dict(current["baseline"], tool_sha256=HISTORICAL_TOOL))
-    if digest(encode(original)) != HISTORICAL_SUITE:
+    original = dict(current, baseline=dict(current["baseline"], tool_sha256=PRIOR_TOOLS[pin]))
+    if digest(encode(original)) != pin:
         raise ValueError("historical suite mismatch")
     return original
 
