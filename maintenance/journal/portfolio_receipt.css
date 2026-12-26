@@ -1,0 +1,40 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f8;color:#18304a;font:15px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1160px;margin:auto;padding:24px}
+header{background:#112e43;color:#d4e7f2;padding:24px 30px;border-radius:15px}
+header div{color:#82e1c9;font-weight:700;letter-spacing:.1em;font-size:13px}
+h1{margin:8px 0;color:white;font-size:32px}
+h2{font-size:20px;margin:24px 0 10px}
+nav,.refs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+nav{margin:16px 0}
+a{color:#125682;text-underline-offset:3px}
+nav a,.refs a{padding:5px 11px;border-radius:6px;background:white;text-decoration:none}
+nav a[aria-current=true]{background:#145e55;color:white}
+a:hover,a:focus{outline:2px solid #3c819e}
+section,article{background:white;border:1px solid #dce5eb;border-radius:12px}
+.summary{display:grid;grid-template-columns:repeat(4,1fr);padding:17px;gap:12px}
+.summary b{font-size:23px}
+small,p,footer{color:#51667a}
+small{display:block;font-size:13px}
+p{margin:10px 0}
+.line{display:grid;grid-template-columns:1.1fr 1.1fr 1.4fr 1fr 3fr;align-items:center;gap:10px;padding:12px 18px}
+.line+.line{border-top:1px solid #e2e8ee}
+.head{color:#48657a;font-size:13px}
+.num{font-weight:650}
+strong{display:inline-block;border-radius:6px;background:#def4eb;color:#00604a;padding:3px 9px}
+.breach strong{background:#ffe3de;color:#a12a14}
+.unknown strong{background:#fff0c9;color:#815000}
+.refs{font-size:13px}
+.refs a{background:#eaf2f8;padding:2px 6px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+article{padding:18px;overflow-wrap:anywhere;scroll-margin:16px}
+article:target{outline:3px solid #15836e;background:#effcf7}
+footer{margin:20px 0}
+@media(max-width:850px){
+  main{padding:12px}header{padding:18px;font-size:13px}h1{font-size:26px}
+  .line,.summary{grid-template-columns:repeat(2,1fr);padding:14px}
+  .summary b{font-size:19px}.grid{grid-template-columns:100%}
+  .head{display:none}.line .refs{grid-column:1/-1}
+  .num,.line>div:nth-child(4){text-align:right}
+  nav a{padding:5px 8px;font-size:14px}
+}
