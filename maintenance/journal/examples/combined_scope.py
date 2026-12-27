@@ -61,6 +61,10 @@ def _reports(folder):
     with TemporaryDirectory() as tmp:
         for case in CASES:
             report = _demo(Path(tmp) / case, case, trades=trades)
+            # Preserve the original projection. Mapping receipt time remains in the cited CSV.
+            for panel in report["venues"]:
+                for row in panel["rows"]:
+                    row["asset"].pop("obtained_at", None)
             files[f"{case}.json"] = encode(report) + b"\n"
             fees = _fee_lines(report, imports) if case == "index" else None
             # Restricted views never link out to other grants or later evidence.
