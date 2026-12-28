@@ -1,0 +1,12 @@
+venue,execution_id,asset_key,strategy,version
+north,T1,equity/EQ-101/USD,Blend,1
+north,T2,equity/EQ-101/USD,Blend,1
+harbor,T1,equity/EQ-102/USD,Blend,2
+harbor,T2,equity/EQ-102/USD,Blend,2
+harbor,T3,equity/EQ-101/USD,Blend,2
+harbor,T4,equity/EQ-303/USD,Blend,2
+orbit,T1,spot/TOKEN-91/USD,Blend,1
+orbit,T2,spot/TOKEN-91/USD,Blend,1
+orbit,T3,spot/TOKEN-91/USD,Blend,1
+orbit,T4,spot/TOKEN-91/EUR,Blend,1
+orbit,T5,spot/TOKEN-18/USD,Blend,1

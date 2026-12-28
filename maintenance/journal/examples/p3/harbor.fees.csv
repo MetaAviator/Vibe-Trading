@@ -1,0 +1,5 @@
+venue,account,month_utc,statement_id,execution_id,fee_asset,total_fee,status,fill_count
+harbor,demo,2026-01,H-JAN-EXT,T1,USD,0.090,final,4
+harbor,demo,2026-01,H-JAN-EXT,T2,USD,0.060,final,4
+harbor,demo,2026-01,H-JAN-EXT,T3,USD,0.030,final,4
+harbor,demo,2026-01,H-JAN-EXT,T4,USD,0.030,final,4

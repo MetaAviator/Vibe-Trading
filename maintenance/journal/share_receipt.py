@@ -6,10 +6,12 @@ from hashlib import sha256
 from html import escape
 from pathlib import Path
 
+from . import p3_receipt
 from .venue_adapters import exact
 
 ACTIONS = dict(grant="授权", read="读取", audit="查阅审计", revoke="撤销", unknown="未知操作")
 REASONS = dict(
+    **p3_receipt.STATUS,
     allowed="通过",
     invalid_key="无效凭据",
     bad_request="请求无效",
@@ -106,6 +108,8 @@ def _event(e, links):
 def _trace(seq, trace, grant):
     if trace is None:
         return f'<article id="trace-{seq}" class="breach"><strong>授权 #{seq} · 证据缺失或变更</strong></article>'
+    if trace.get("kind") == "market":
+        return p3_receipt.trace_card(seq, trace, grant)
     q = grant["request"]
     records = []
     for key, row in trace["evidence"].items():
@@ -153,7 +157,7 @@ def render(data, name="index", *, links=None):
     """
     style = b64encode(sha256(css.encode()).digest()).decode()
     if data["schema"] == "journal.share.v1":
-        body = _recipient(data)
+        body = p3_receipt.recipient(data) if data["snapshot"].get("kind") == "market" else _recipient(data)
     elif data["schema"] == "journal.share-audit.v1":
         body = _owner(data, links or {})
     else:

@@ -17,7 +17,7 @@ from .strategy_card import digest, encode
 from .venue_adapters import ASSET, ID, LEDGER, PROFILES, decimal, exact, fill, parse
 
 
-def _index(doc, scope, profile=None):
+def _index(doc, scope, profile=None, *, spot_quotes=("USD",)):
     index = defaultdict(list)
     for row in doc["rows"][1:]:
         fields = row.get("fields")
@@ -35,7 +35,7 @@ def _index(doc, scope, profile=None):
             if fields["account"] != scope["account"]:
                 raise ValueError("wrong_scope")
             if profile:
-                row["normalized"] = fill(fields, profile, scope["month_utc"])
+                row["normalized"] = fill(fields, profile, scope["month_utc"], spot_quotes=spot_quotes)
             else:
                 if any(fields[k] != scope[k] for k in scope):
                     raise ValueError("wrong_scope")
@@ -102,7 +102,7 @@ def _equity_csv(rows):
     return preflight(stream.getvalue().encode())
 
 
-def reconcile(venue, source, statement, *, account, month):
+def reconcile(venue, source, statement, *, account, month, spot_quotes=("USD",)):
     """A match is per venue, account, UTC month, execution and fee asset."""
     if (
         venue not in PROFILES
@@ -115,7 +115,9 @@ def reconcile(venue, source, statement, *, account, month):
     rules = dict(profile=profile, statement_version="paper.fees.v1", statement_columns=dict(LEDGER))
     trades = parse(source, profile["columns"])
     ledger = parse(statement, LEDGER)
-    left = _index(trades, scope, profile)
+    if profile["asset_class"] == "spot" and spot_quotes != ("USD",):
+        rules["spot_quotes"] = list(spot_quotes)
+    left = _index(trades, scope, profile, spot_quotes=spot_quotes)
     if source and source == statement:
         ledger["issues"].append(dict(code="same_source", line=1))
         right = {}

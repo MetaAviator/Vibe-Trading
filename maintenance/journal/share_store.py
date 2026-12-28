@@ -7,6 +7,7 @@ import re
 import secrets
 import sqlite3
 
+from . import p3_pipeline
 from .portfolio_limits import _utc
 from .review_bundle import _publish_new_file
 from .share_snapshot import snapshot
@@ -99,7 +100,7 @@ def _request(action, fields):
     return fields
 
 
-def _decision(db, event, policy, history):
+def _decision(root, db, event, policy, history):
     actor, action, q, at = (event[k] for k in ("actor", "action", "request", "at"))
     if actor == "unknown":
         return "invalid_key", None
@@ -130,7 +131,14 @@ def _decision(db, event, policy, history):
         if not q["starts"] < q["expires"] or at >= q["expires"]:
             return "invalid_interval", None
         try:
-            public, trace = snapshot(q["strategy"], q["version"])
+            if q["strategy"] == "Blend":
+                batch = p3_pipeline._review(root, at)
+                event["batch_sha256"] = batch.get("batch_sha256")
+                if batch["status"] != "ready":
+                    return batch["status"], None
+                public, trace = p3_pipeline.version_snapshot(batch, q["version"])
+            else:
+                public, trace = snapshot(q["strategy"], q["version"])
         except (ValueError, OSError):
             return "unavailable_version", None
         event.update(snapshot_sha256=_put(db, public), trace_sha256=_put(db, trace))
@@ -155,6 +163,14 @@ def _decision(db, event, policy, history):
         return "not_started", None
     if at >= scope["expires"]:
         return "expired", None
+    # The stored target grant cannot outlive access to the bound upstream archive.
+    if "batch_sha256" in grant:
+        batch = p3_pipeline._review(root, at)
+        event["batch_sha256"] = batch.get("batch_sha256")
+        if batch["status"] != "ready":
+            return batch["status"], None
+        if batch["batch_sha256"] != grant["batch_sha256"]:
+            return "batch_changed", None
     try:
         public = _get(db, grant["snapshot_sha256"])
         _get(db, grant["trace_sha256"])
@@ -195,7 +211,7 @@ def process(root, key, action, **fields):
             request=_request(action, fields),
             previous=history[-1]["hash"] if history else None,
         )
-        decision, result = _decision(db, event, policy, history)
+        decision, result = _decision(root, db, event, policy, history)
         event["decision"] = decision
         raw = encode(event)
         head = digest(raw)
