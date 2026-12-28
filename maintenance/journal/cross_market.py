@@ -7,7 +7,7 @@ from fractions import Fraction
 from pathlib import Path
 import sys
 
-from . import venue_scope
+from . import venue_scope, world_monitor
 from .exception_cases import _read
 from .portfolio_limits import _utc
 from .strategy_card import encode
@@ -24,7 +24,8 @@ MAX_AGE = timedelta(days=1)
 class Feed:
     """Only cited, visible records leave this index. Always select by observation time."""
 
-    def __init__(self, raw, cutoff):
+    def __init__(self, raw, cutoff, macro=None):
+        self.macro = macro
         self.sources = {}
         self.index = defaultdict(list)
         doc = parse(raw, COLUMNS)
@@ -50,6 +51,7 @@ class Feed:
             if (
                 received < public
                 or not ID.fullmatch(key)
+                or (self.macro and key.startswith("wm-"))
                 or key in seen
                 or kind not in ("market", "announcement", "quote", "fx")
             ):
@@ -97,7 +99,12 @@ class Feed:
         news = self._visible("market", kind, when) + self._visible(
             "announcement", kind + "/" + asset["base_id"], when
         )
-        return dict(events=[self._cite(e) for _, e in news], quote=self.price("quote", asset["key"], when))
+        result = dict(events=[self._cite(e) for _, e in news], quote=self.price("quote", asset["key"], when))
+        if self.macro:
+            view = self.macro.at(row["executed_at"])
+            result["events"].extend(self._cite(event) for event in view["events"].values())
+            result["macro_gaps"] = view["gaps"]
+        return result
 
 
 def _fees(rows):
@@ -173,10 +180,10 @@ def _convert(native, feed, cutoff):
     return result | dict(state="ok", net=exact(total))
 
 
-def _compare(snapshot, raw):
+def _compare(snapshot, raw, *, macro=None):
     scope = snapshot["scope"]
     cutoff = _utc(scope["as_of"])
-    feed = Feed(raw, cutoff)
+    feed = Feed(raw, cutoff, macro)
     fills = []
     groups = defaultdict(list)
     for panel in snapshot["venues"]:
@@ -224,6 +231,7 @@ def _compare(snapshot, raw):
         visible_fees=_fees(fills),
         combined=combined,
         evidence=feed.sources,
+        **({"macro": macro.at(scope["as_of"])} if macro else {}),
         complete=combined["state"] == "ok" and all(f["context"]["quote"]["state"] == "ok" for f in fills),
     )
 
@@ -237,6 +245,7 @@ def main(argv=None):
     parser.add_argument("--feed", type=Path, required=True)
     parser.add_argument("--as-of", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    world_monitor.options(parser)
     args = parser.parse_args(argv)
     try:
         if args.output.resolve().is_relative_to(args.root.resolve()):
@@ -249,7 +258,7 @@ def main(argv=None):
             month="2026-01",
             as_of=args.as_of,
         )
-        report = _compare(snapshot, _read(args.feed))
+        report = _compare(snapshot, _read(args.feed), macro=world_monitor.load(args.macro, args.macro_sha256))
         html = render(report)
         args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
         (args.output / "index.html").write_bytes(html)
