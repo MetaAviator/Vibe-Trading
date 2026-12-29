@@ -38,6 +38,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Reconcile synthetic BTC receipts, confirmations, fees and unspent outputs
+        run: python -BS -m unittest -v maintenance.journal.tests.test_btc_integration
       - name: Compare 72 stress paths and trace all 38880 portfolio checks
         run: python -BS -m unittest -v maintenance.journal.tests.test_stress_integration
       - name: Verify eight World Monitor fixtures at report and execution cutoffs
@@ -144,6 +146,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Reconcile synthetic BTC receipts, confirmations, fees and unspent outputs
+        run: python -BS -m unittest -v maintenance.journal.tests.test_btc_integration
       - name: Compare 72 stress paths and trace all 38880 portfolio checks
         run: python -BS -m unittest -v maintenance.journal.tests.test_stress_integration
       - name: Verify eight World Monitor fixtures at report and execution cutoffs
@@ -218,7 +222,7 @@ jobs:
         run: |
           python -m venv .venv-journal
           .venv-journal/bin/python -m pip install --require-hashes -r maintenance/journal/requirements.lock
-          .venv-journal/bin/python -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py maintenance/journal/tests/test_exception_cases.py maintenance/journal/tests/test_strategy_lifecycle.py maintenance/journal/tests/test_a2a_fifo.py maintenance/journal/tests/test_agent_evaluation.py maintenance/journal/tests/test_agent_governance.py maintenance/journal/tests/test_paired_eval.py maintenance/journal/tests/test_portfolio_limits.py maintenance/journal/tests/test_strategy_overview.py maintenance/journal/tests/test_strategy_monitor.py maintenance/journal/tests/test_strategy_deviation.py maintenance/journal/tests/test_strategy_review.py maintenance/journal/tests/test_strategy_overview_integration.py maintenance/journal/tests/test_rebalance.py maintenance/journal/tests/test_trader_brief.py maintenance/journal/tests/test_venue_fees.py maintenance/journal/tests/test_venue_scope.py maintenance/journal/tests/test_cross_market.py maintenance/journal/tests/test_strategy_sharing.py maintenance/journal/tests/test_p3_pipeline.py maintenance/journal/tests/test_world_monitor.py maintenance/journal/tests/test_stress.py --disable-socket -v
+          .venv-journal/bin/python -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py maintenance/journal/tests/test_exception_cases.py maintenance/journal/tests/test_strategy_lifecycle.py maintenance/journal/tests/test_a2a_fifo.py maintenance/journal/tests/test_agent_evaluation.py maintenance/journal/tests/test_agent_governance.py maintenance/journal/tests/test_paired_eval.py maintenance/journal/tests/test_portfolio_limits.py maintenance/journal/tests/test_strategy_overview.py maintenance/journal/tests/test_strategy_monitor.py maintenance/journal/tests/test_strategy_deviation.py maintenance/journal/tests/test_strategy_review.py maintenance/journal/tests/test_strategy_overview_integration.py maintenance/journal/tests/test_rebalance.py maintenance/journal/tests/test_trader_brief.py maintenance/journal/tests/test_venue_fees.py maintenance/journal/tests/test_venue_scope.py maintenance/journal/tests/test_cross_market.py maintenance/journal/tests/test_strategy_sharing.py maintenance/journal/tests/test_p3_pipeline.py maintenance/journal/tests/test_world_monitor.py maintenance/journal/tests/test_stress.py maintenance/journal/tests/test_btc_reconcile.py --disable-socket -v
 
   windows-installation:
     name: Try the reader ZIP and install Journal Lab on Windows
@@ -232,6 +236,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Reconcile synthetic BTC receipts, confirmations, fees and unspent outputs
+        run: python -BS -m unittest -v maintenance.journal.tests.test_btc_integration
       - name: Compare 72 stress paths and trace all 38880 portfolio checks
         run: python -BS -m unittest -v maintenance.journal.tests.test_stress_integration
       - name: Verify eight World Monitor fixtures at report and execution cutoffs
@@ -303,7 +309,7 @@ jobs:
         env:
           PYTHONPATH: agent
         run: |
-          & .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py maintenance/journal/tests/test_exception_cases.py maintenance/journal/tests/test_strategy_lifecycle.py maintenance/journal/tests/test_a2a_fifo.py maintenance/journal/tests/test_agent_evaluation.py maintenance/journal/tests/test_agent_governance.py maintenance/journal/tests/test_paired_eval.py maintenance/journal/tests/test_portfolio_limits.py maintenance/journal/tests/test_strategy_overview.py maintenance/journal/tests/test_strategy_monitor.py maintenance/journal/tests/test_strategy_deviation.py maintenance/journal/tests/test_strategy_review.py maintenance/journal/tests/test_strategy_overview_integration.py maintenance/journal/tests/test_rebalance.py maintenance/journal/tests/test_trader_brief.py maintenance/journal/tests/test_venue_fees.py maintenance/journal/tests/test_venue_scope.py maintenance/journal/tests/test_cross_market.py maintenance/journal/tests/test_strategy_sharing.py maintenance/journal/tests/test_p3_pipeline.py maintenance/journal/tests/test_world_monitor.py maintenance/journal/tests/test_stress.py --disable-socket -v
+          & .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py maintenance/journal/tests/test_exception_cases.py maintenance/journal/tests/test_strategy_lifecycle.py maintenance/journal/tests/test_a2a_fifo.py maintenance/journal/tests/test_agent_evaluation.py maintenance/journal/tests/test_agent_governance.py maintenance/journal/tests/test_paired_eval.py maintenance/journal/tests/test_portfolio_limits.py maintenance/journal/tests/test_strategy_overview.py maintenance/journal/tests/test_strategy_monitor.py maintenance/journal/tests/test_strategy_deviation.py maintenance/journal/tests/test_strategy_review.py maintenance/journal/tests/test_strategy_overview_integration.py maintenance/journal/tests/test_rebalance.py maintenance/journal/tests/test_trader_brief.py maintenance/journal/tests/test_venue_fees.py maintenance/journal/tests/test_venue_scope.py maintenance/journal/tests/test_cross_market.py maintenance/journal/tests/test_strategy_sharing.py maintenance/journal/tests/test_p3_pipeline.py maintenance/journal/tests/test_world_monitor.py maintenance/journal/tests/test_stress.py maintenance/journal/tests/test_btc_reconcile.py --disable-socket -v
       - name: Generate and reopen the report with the documented commands
         run: |
           $env:PYTHONPATH = "agent"
