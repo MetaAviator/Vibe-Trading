@@ -38,6 +38,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Reconcile synthetic IBKR Flex executions and verify redacted fees
+        run: python -BS -m unittest -v maintenance.journal.tests.test_ibkr_flex
       - name: Trace three simulated pilots against the frozen composite
         run: python -BS -m unittest -v maintenance.journal.tests.test_pilots_integration
       - name: Reconcile synthetic BTC receipts, confirmations, fees and unspent outputs
@@ -68,6 +70,11 @@ jobs:
         run: python -BS -m unittest -v maintenance.journal.tests.test_replay_calendar_summary
       - name: Install the hash-locked offline verification environment
         run: python -m pip install --require-hashes -r maintenance/journal/requirements.lock
+      - name: Replay the Flex import through the installed journal and independent FIFO reader
+        env:
+          PYTHONPATH: agent
+        run: |
+          python -m pytest maintenance/journal/tests/test_ibkr_flex.py::test_ibkr_installed_journal_fifo --disable-socket -s -q
       - name: Run journal tests without network access
         run: python -m pytest agent/tests/test*journal*.py agent/tests/test_generic_split_datetime.py maintenance/journal/tests --disable-socket -q
       - name: Check the independently linked synthetic ledger
@@ -148,6 +155,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Reconcile synthetic IBKR Flex executions and verify redacted fees
+        run: python -BS -m unittest -v maintenance.journal.tests.test_ibkr_flex
       - name: Trace three simulated pilots against the frozen composite
         run: python -BS -m unittest -v maintenance.journal.tests.test_pilots_integration
       - name: Reconcile synthetic BTC receipts, confirmations, fees and unspent outputs
@@ -227,6 +236,11 @@ jobs:
           python -m venv .venv-journal
           .venv-journal/bin/python -m pip install --require-hashes -r maintenance/journal/requirements.lock
           .venv-journal/bin/python -m pytest maintenance/journal/tests/test_csv_replay_integration.py maintenance/journal/tests/test_trade_performance.py maintenance/journal/tests/test_strategy_attribution.py maintenance/journal/tests/test_attribution_integration.py maintenance/journal/tests/test_exception_cases.py maintenance/journal/tests/test_strategy_lifecycle.py maintenance/journal/tests/test_a2a_fifo.py maintenance/journal/tests/test_agent_evaluation.py maintenance/journal/tests/test_agent_governance.py maintenance/journal/tests/test_paired_eval.py maintenance/journal/tests/test_portfolio_limits.py maintenance/journal/tests/test_strategy_overview.py maintenance/journal/tests/test_strategy_monitor.py maintenance/journal/tests/test_strategy_deviation.py maintenance/journal/tests/test_strategy_review.py maintenance/journal/tests/test_strategy_overview_integration.py maintenance/journal/tests/test_rebalance.py maintenance/journal/tests/test_trader_brief.py maintenance/journal/tests/test_venue_fees.py maintenance/journal/tests/test_venue_scope.py maintenance/journal/tests/test_cross_market.py maintenance/journal/tests/test_strategy_sharing.py maintenance/journal/tests/test_p3_pipeline.py maintenance/journal/tests/test_world_monitor.py maintenance/journal/tests/test_stress.py maintenance/journal/tests/test_btc_reconcile.py --disable-socket -v
+      - name: Replay the Flex import through the installed journal and independent FIFO reader
+        env:
+          PYTHONPATH: agent
+        run: |
+          .venv-journal/bin/python -m pytest maintenance/journal/tests/test_ibkr_flex.py::test_ibkr_installed_journal_fifo --disable-socket -s -q
 
   windows-installation:
     name: Try the reader ZIP and install Journal Lab on Windows
@@ -240,6 +254,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Reconcile synthetic IBKR Flex executions and verify redacted fees
+        run: python -BS -m unittest -v maintenance.journal.tests.test_ibkr_flex
       - name: Trace three simulated pilots against the frozen composite
         run: python -BS -m unittest -v maintenance.journal.tests.test_pilots_integration
       - name: Reconcile synthetic BTC receipts, confirmations, fees and unspent outputs
@@ -289,6 +305,11 @@ jobs:
         run: |
           python -m venv .venv-journal
           & .\.venv-journal\Scripts\python.exe -m pip install --require-hashes -r maintenance/journal/requirements.lock
+      - name: Replay the Flex import through the installed journal and independent FIFO reader
+        env:
+          PYTHONPATH: agent
+        run: |
+          & .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_ibkr_flex.py::test_ibkr_installed_journal_fifo --disable-socket -s -q
       - name: Verify review bundle round trips and validation failures on Windows
         env:
           PYTHONPATH: agent
