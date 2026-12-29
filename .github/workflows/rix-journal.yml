@@ -14,6 +14,10 @@ on:
     branches: [codex/rix-journal-maintenance]
   workflow_dispatch:
     inputs:
+      use_macos_26_intel:
+        description: Use macOS 26 for Intel verification when Apple silicon is off
+        type: boolean
+        default: false
       use_macos_arm64:
         description: Run the macOS verification on Apple silicon
         type: boolean
@@ -133,7 +137,7 @@ jobs:
   replay-verification:
     name: Recompute the Linux export on macOS
     needs: journal
-    runs-on: ${{ inputs.use_macos_arm64 && 'macos-26' || 'macos-15-intel' }}
+    runs-on: ${{ inputs.use_macos_arm64 && 'macos-26' || inputs.use_macos_26_intel && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
