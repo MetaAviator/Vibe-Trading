@@ -38,6 +38,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Verify overnight balances and partial exits across simulated activity days
+        run: python -BS -m unittest -v maintenance.journal.tests.test_carry_review
       - name: Compare independent synthetic cash and position statements against both Flex sections
         run: python -BS -m unittest -v maintenance.journal.tests.test_statement_review
       - name: Reconcile synthetic IBKR Flex executions and verify redacted fees
@@ -76,7 +78,7 @@ jobs:
         env:
           PYTHONPATH: agent
         run: |
-          python -m pytest maintenance/journal/tests/test_ibkr_flex.py::test_ibkr_installed_journal_fifo --disable-socket -s -q
+          python -m pytest maintenance/journal/tests/test_ibkr_flex.py::test_ibkr_installed_journal_fifo maintenance/journal/tests/test_carry_review.py::test_installed_carry_fifo --disable-socket -s -q
       - name: Run journal tests without network access
         run: python -m pytest agent/tests/test*journal*.py agent/tests/test_generic_split_datetime.py maintenance/journal/tests --disable-socket -q
       - name: Check the independently linked synthetic ledger
@@ -157,6 +159,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Verify overnight balances and partial exits across simulated activity days
+        run: python -BS -m unittest -v maintenance.journal.tests.test_carry_review
       - name: Compare independent synthetic cash and position statements against both Flex sections
         run: python -BS -m unittest -v maintenance.journal.tests.test_statement_review
       - name: Reconcile synthetic IBKR Flex executions and verify redacted fees
@@ -244,7 +248,7 @@ jobs:
         env:
           PYTHONPATH: agent
         run: |
-          .venv-journal/bin/python -m pytest maintenance/journal/tests/test_ibkr_flex.py::test_ibkr_installed_journal_fifo --disable-socket -s -q
+          .venv-journal/bin/python -m pytest maintenance/journal/tests/test_ibkr_flex.py::test_ibkr_installed_journal_fifo maintenance/journal/tests/test_carry_review.py::test_installed_carry_fifo --disable-socket -s -q
 
   windows-installation:
     name: Try the reader ZIP and install Journal Lab on Windows
@@ -258,6 +262,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - name: Verify overnight balances and partial exits across simulated activity days
+        run: python -BS -m unittest -v maintenance.journal.tests.test_carry_review
       - name: Compare independent synthetic cash and position statements against both Flex sections
         run: python -BS -m unittest -v maintenance.journal.tests.test_statement_review
       - name: Reconcile synthetic IBKR Flex executions and verify redacted fees
@@ -315,7 +321,7 @@ jobs:
         env:
           PYTHONPATH: agent
         run: |
-          & .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_ibkr_flex.py::test_ibkr_installed_journal_fifo --disable-socket -s -q
+          & .\.venv-journal\Scripts\python.exe -m pytest maintenance/journal/tests/test_ibkr_flex.py::test_ibkr_installed_journal_fifo maintenance/journal/tests/test_carry_review.py::test_installed_carry_fifo --disable-socket -s -q
       - name: Verify review bundle round trips and validation failures on Windows
         env:
           PYTHONPATH: agent

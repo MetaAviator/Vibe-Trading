@@ -106,7 +106,8 @@ def fee_math(values):
     return issues, delta
 
 
-def reconcile(trades, fees):
+def _normalize_day(trades, fees):
+    """Validate paired rows in memory. Position checks belong to the enclosing window."""
     scope, left = section(trades, "Trades")
     other, right = section(fees, "UnbundledCommissionDetails")
     check(scope == other, "account or day mismatch")
@@ -176,7 +177,14 @@ def reconcile(trades, fees):
         payload = buf.getvalue().encode()
         if any(r["issues"] for r in audit):
             report["block"] = "row_discrepancy"
-        else:
+        return report, payload, scope, left
+
+
+def reconcile(trades, fees):
+    report, payload, _, _ = _normalize_day(trades, fees)
+    with localcontext() as ctx:
+        ctx.prec = 60
+        if not report["block"]:
             try:
                 observed = review_trades._check_fills(payload)
             except ValueError:
@@ -188,7 +196,7 @@ def reconcile(trades, fees):
                     cash_usd=format(observed["sell_gross"] - observed["buy_gross"] - observed["fees"], "f"),
                 )
         if report["block"]:
-            for r in audit:
+            for r in report["rows"]:
                 r.pop("csv_line", None)
             payload = None
         return report, payload
